@@ -9,6 +9,7 @@ import { RichListRenderer } from '../components/RichList'
 import { Pencil, Trash2, Clock, Music, ChevronRight, Printer, Globe } from 'lucide-react'
 import { formatDistanceToNow, format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import Seo from '../components/Seo'
 
 function buildTOC(html) {
   const parser = new DOMParser()
@@ -133,12 +134,15 @@ export default function Article() {
   const catLabel = CATEGORY_LABELS[article.category] || article.category
   const catIcon  = CATEGORY_ICONS[article.category] || 'scroll'
   const universeLabel = getUniverseLabel(article.universe, universes)
+  const seoDescription = article.summary ||
+    (article.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
   const hasInfobox = (article.infoboxImages?.some(Boolean)) ||
                      (article.infobox?.length > 0) ||
                      article.infoboxAudio
 
   return (
     <div className="animate-fade-in">
+      <Seo title={article.title} description={seoDescription} path={`/article/${id}`} type="article" />
       {/* Breadcrumb */}
       <div className="border-b border-wiki-border bg-wiki-bg-sidebar px-5 py-2 flex items-center gap-1 text-xs text-wiki-text-muted flex-wrap print:hidden">
         <Link to="/" className="wiki-link">Início</Link>

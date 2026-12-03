@@ -10,6 +10,7 @@ import UniverseSelector from '../components/UniverseSelector'
 import InfoboxEditor from '../components/InfoboxEditor'
 import RichListEditor from '../components/RichList'
 import { Bold, Italic, List, ListOrdered, Quote, Minus, Heading2, Heading3, ArrowLeft, Save, Loader, Plus } from 'lucide-react'
+import Seo from '../components/Seo'
 
 function ToolbarBtn({ onClick, active, title, children }) {
   return (
@@ -102,6 +103,7 @@ export default function ArticleEditor() {
 
   return (
     <div className="animate-fade-in">
+      <Seo title="Editor de artigo" noindex />
       {showCatModal && (
         <CategoryModal onClose={() => setShowCatModal(false)} onCreated={cat => setCategory(cat.id)} />
       )}

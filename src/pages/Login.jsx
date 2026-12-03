@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import Seo from '../components/Seo'
 
 function GoogleIcon() {
   return (
@@ -20,6 +21,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-wiki-bg-main flex items-center justify-center p-4">
+      <Seo title="Entrar" path="/login" noindex />
       <div className="w-full max-w-sm">
         <div className="text-center mb-6">
           <img src="/logo.svg" alt="Vaha Wiki" className="h-12 mx-auto mb-3 object-contain" />

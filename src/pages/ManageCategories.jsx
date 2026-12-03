@@ -5,6 +5,7 @@ import { db } from '../lib/firebase'
 import { doc, getDoc, deleteDoc, setDoc, serverTimestamp } from 'firebase/firestore'
 import { CategoryIcon, ICON_OPTIONS } from '../lib/categoryIcons'
 import { Pencil, Trash2, Plus, Save, X, ChevronRight, Loader } from 'lucide-react'
+import Seo from '../components/Seo'
 
 function EditRow({ cat, onSave, onCancel }) {
   const [label, setLabel] = useState(cat.label)
@@ -104,6 +105,7 @@ export default function ManageCategories() {
 
   return (
     <div className="animate-fade-in">
+      <Seo title="Gerir categorias" path="/manage-categories" noindex />
       <div className="border-b border-wiki-border bg-wiki-bg-sidebar px-5 py-2 flex items-center gap-1 text-xs text-wiki-text-muted">
         <Link to="/" className="wiki-link">Início</Link>
         <ChevronRight size={11} />

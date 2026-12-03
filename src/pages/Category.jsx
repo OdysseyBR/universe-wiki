@@ -6,6 +6,7 @@ import { CategoryIcon } from '../lib/categoryIcons'
 import { Plus, ChevronRight, Clock } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import Seo from '../components/Seo'
 
 export default function Category() {
   const { cat } = useParams()
@@ -36,6 +37,7 @@ export default function Category() {
 
   return (
     <div className="animate-fade-in">
+      <Seo title={label} description={`${label} — artigos desta categoria na Vaha Wiki.`} path={`/category/${cat}`} />
       {/* Breadcrumb */}
       <div className="border-b border-wiki-border bg-wiki-bg-sidebar px-5 py-2 flex items-center gap-1 text-xs text-wiki-text-muted">
         <Link to="/" className="wiki-link">Início</Link>

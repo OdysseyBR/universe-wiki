@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#284B63"/>
+      <stop offset="1" stop-color="#152B3D"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Fundo -->
+  <rect width="1200" height="630" fill="url(#bg)"/>
+
+  <!-- Textura sutil de diagonais -->
+  <g stroke="#FFFFFF" stroke-width="1" opacity="0.05">
+    <path d="M-100 200 L400 -100 M-100 400 L600 -100 M-100 600 L800 -100 M-100 800 L1000 -100 M100 730 L1300 -100 M400 730 L1300 -170"/>
+  </g>
+
+  <!-- Colchetes de canto -->
+  <g stroke="#3C6E71" stroke-width="4" fill="none" opacity="0.7">
+    <path d="M60 130 L60 60 L130 60"/>
+    <path d="M1070 60 L1140 60 L1140 130"/>
+    <path d="M60 500 L60 570 L130 570"/>
+    <path d="M1070 570 L1140 570 L1140 500"/>
+  </g>
+
+  <!-- Losango dourado -->
+  <rect x="585" y="150" width="30" height="30" fill="#D4B60E" transform="rotate(45 600 165)"/>
+
+  <!-- Título -->
+  <text x="600" y="310" text-anchor="middle"
+        font-family="Georgia, 'Times New Roman', serif" font-size="104" font-weight="bold"
+        fill="#FFFFFF">Vaha Wiki</text>
+
+  <!-- Régua dourada -->
+  <rect x="500" y="345" width="200" height="4" fill="#D4B60E"/>
+
+  <!-- Slogan -->
+  <text x="600" y="415" text-anchor="middle"
+        font-family="Georgia, 'Times New Roman', serif" font-size="36" font-style="italic"
+        fill="#D7E2EC">Enciclopédia do universo literário</text>
+
+  <!-- Regras ao lado do slogan -->
+  <rect x="170" y="403" width="200" height="2" fill="#3C6E71"/>
+  <rect x="830" y="403" width="200" height="2" fill="#3C6E71"/>
+
+  <!-- Domínio -->
+  <text x="600" y="545" text-anchor="middle"
+        font-family="Consolas, 'Courier New', monospace" font-size="26"
+        letter-spacing="4" fill="#8FA8BF">vahawiki.xyz</text>
+</svg>

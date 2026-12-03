@@ -7,6 +7,7 @@ import { Plus, Clock, ChevronRight, Globe } from 'lucide-react'
 import { getUniverseLabel, useUniverses } from '../lib/universes'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import Seo from '../components/Seo'
 
 export default function Home() {
   const { isAdmin } = useAuth()
@@ -25,6 +26,7 @@ export default function Home() {
 
   return (
     <div className="p-6 max-w-4xl animate-fade-in">
+      <Seo path="/" />
 
       {/* Title */}
       <div className="border-b border-wiki-border pb-3 mb-5">

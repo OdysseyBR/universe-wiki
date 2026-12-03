@@ -3,6 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom'
 import { searchArticles, getAllArticles, CATEGORY_LABELS, CATEGORY_ICONS } from '../lib/db'
 import { CategoryIcon } from '../lib/categoryIcons'
 import { Search, Loader, ChevronRight } from 'lucide-react'
+import Seo from '../components/Seo'
 
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -36,6 +37,7 @@ export default function SearchPage() {
 
   return (
     <div className="animate-fade-in">
+      <Seo title="Buscar" path="/search" noindex />
       <div className="border-b border-wiki-border bg-wiki-bg-sidebar px-5 py-2 flex items-center gap-1 text-xs text-wiki-text-muted">
         <Link to="/" className="wiki-link">Início</Link>
         <ChevronRight size={11} />

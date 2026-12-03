@@ -4,6 +4,7 @@ import {
   useUniverses, createUniverse, updateUniverse, deleteUniverse, slugifyUniverse,
 } from '../lib/universes'
 import { Pencil, Trash2, Plus, Save, X, ChevronRight, Loader, Globe } from 'lucide-react'
+import Seo from '../components/Seo'
 
 function EditRow({ uni, onSave, onCancel }) {
   const [label, setLabel] = useState(uni.label)
@@ -77,6 +78,7 @@ export default function ManageUniverses() {
 
   return (
     <div className="animate-fade-in">
+      <Seo title="Gerir universos" path="/manage-universes" noindex />
       <div className="border-b border-wiki-border bg-wiki-bg-sidebar px-5 py-2 flex items-center gap-1 text-xs text-wiki-text-muted">
         <Link to="/" className="wiki-link">Início</Link>
         <ChevronRight size={11} />
