@@ -6,6 +6,9 @@ import {
   Plane, Ship, Rocket, Palette, Music, Trophy, Target, Lightbulb,
   Key, Radio, Coins, TrendingUp, FlaskConical, Atom, Gem, Hammer,
   Library, TreePine, Crosshair, Eye,
+  Orbit, UsersRound, PawPrint, Hourglass, Church, Wand, Hash,
+  Languages, Sword, Leaf, GraduationCap, Calendar, Handshake,
+  HardHat, Utensils, Shirt, Cloud, Cpu, PencilRuler,
 } from 'lucide-react'
 
 // Registro de ícones: chave (string, salva no Firestore) → componente lucide.
@@ -64,17 +67,40 @@ export const ICONS = {
   'tree': TreePine,
   'crosshair': Crosshair,
   'eye': Eye,
+  // ── Novos (lista de 40 categorias) ──
+  'orbit': Orbit,
+  'users-round': UsersRound,
+  'paw-print': PawPrint,
+  'hourglass': Hourglass,
+  'church': Church,
+  'wand': Wand,
+  'hash': Hash,
+  'languages': Languages,
+  'sword': Sword,
+  'leaf': Leaf,
+  'graduation-cap': GraduationCap,
+  'calendar': Calendar,
+  'handshake': Handshake,
+  'hard-hat': HardHat,
+  'utensils': Utensils,
+  'shirt': Shirt,
+  'cloud': Cloud,
+  'cpu': Cpu,
+  'pencil-ruler': PencilRuler,
 }
 
 // Opções exibidas no seletor de ícones (ManageCategories / CategoryModal).
 export const ICON_OPTIONS = [
-  'users', 'book-open', 'globe', 'building-2', 'map', 'flag', 'landmark',
-  'briefcase', 'cog', 'factory', 'castle', 'scroll', 'swords', 'shield',
-  'crown', 'mountain', 'waves', 'flame', 'snowflake', 'zap', 'moon', 'sun',
-  'star', 'anchor', 'feather', 'compass', 'home', 'banknote', 'gavel',
-  'scale', 'train', 'plane', 'ship', 'rocket', 'palette', 'music', 'trophy',
-  'target', 'lightbulb', 'key', 'radio', 'coins', 'trending-up', 'flask',
-  'atom', 'gem', 'hammer', 'library', 'tree', 'eye',
+  'users', 'users-round', 'book-open', 'globe', 'orbit', 'building-2', 'map',
+  'map-pin', 'flag', 'landmark', 'crown', 'paw-print', 'scroll', 'hourglass',
+  'swords', 'sword', 'shield', 'church', 'wand', 'hash', 'languages',
+  'palette', 'banknote', 'coins', 'gem', 'pencil-ruler', 'leaf', 'tree',
+  'mountain', 'graduation-cap', 'feather', 'calendar', 'compass', 'gavel',
+  'scale', 'handshake', 'hard-hat', 'briefcase', 'utensils', 'shirt',
+  'cloud', 'eye', 'lightbulb', 'cpu', 'rocket', 'cog', 'factory', 'castle',
+  'flame', 'snowflake', 'zap', 'moon', 'sun', 'star', 'anchor', 'home',
+  'train', 'plane', 'ship', 'music', 'trophy', 'target', 'key', 'radio',
+  'trending-up', 'flask', 'atom', 'hammer', 'library', 'crosshair',
 ]
 
 // Renderiza o ícone de uma categoria. Aceita tanto a chave nova (lucide)

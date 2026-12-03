@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { X, Plus } from 'lucide-react'
-import { createCategory } from '../lib/db'
+import { createCategory, slugifyCategory } from '../lib/db'
 import { CategoryIcon, ICON_OPTIONS } from '../lib/categoryIcons'
 
 export default function CategoryModal({ onClose, onCreated }) {
@@ -11,13 +11,18 @@ export default function CategoryModal({ onClose, onCreated }) {
   async function handleSave() {
     if (!name.trim()) return alert('Nome é obrigatório.')
     setSaving(true)
-    const id = name.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
+    const id = slugifyCategory(name)
+    if (!id) {
+      alert('Nome inválido para gerar o id.')
+      setSaving(false)
+      return
+    }
     try {
       await createCategory({ id, label: name.trim(), icon })
       onCreated({ id, label: name.trim(), icon })
       onClose()
-    } catch {
-      alert('Erro ao criar categoria.')
+    } catch (err) {
+      alert(err.message || 'Erro ao criar categoria.')
       setSaving(false)
     }
   }

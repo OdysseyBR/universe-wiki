@@ -1,24 +1,28 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { subscribeToCategorias, DEFAULT_CATEGORIES } from '../lib/db'
+import { subscribeToCategorias, createCategory, slugifyCategory } from '../lib/db'
 import { db } from '../lib/firebase'
-import { doc, updateDoc, deleteDoc, setDoc } from 'firebase/firestore'
-import { createCategory } from '../lib/db'
+import { doc, getDoc, deleteDoc, setDoc, serverTimestamp } from 'firebase/firestore'
 import { CategoryIcon, ICON_OPTIONS } from '../lib/categoryIcons'
 import { Pencil, Trash2, Plus, Save, X, ChevronRight, Loader } from 'lucide-react'
 
-function EditRow({ cat, onSave, onDelete, onCancel }) {
+function EditRow({ cat, onSave, onCancel }) {
   const [label, setLabel] = useState(cat.label)
   const [icon, setIcon]   = useState(cat.icon)
   const [saving, setSaving] = useState(false)
 
-async function handleSave(id, data) {
-    const { setDoc } = await import('firebase/firestore')
-    const { db } = await import('../lib/firebase')
-    await setDoc(doc(db, 'categories', id), { ...data, updatedAt: new Date() }, { merge: true })
-    setEditingId(null)
+  async function handleSave() {
+    if (!label.trim()) return
+    setSaving(true)
+    try {
+      await onSave(cat.id, { label: label.trim(), icon })
+      onCancel()
+    } catch {
+      alert('Erro ao salvar categoria.')
+    } finally {
+      setSaving(false)
+    }
   }
-  
   return (
     <div className="border border-wiki-teal/30 bg-wiki-teal/5 p-3 space-y-3">
       <div className="flex items-center gap-2">
@@ -58,24 +62,41 @@ export default function ManageCategories() {
   }, [])
 
   async function handleSave(id, data) {
-    await updateDoc(doc(db, 'categories', id), data)
+    // setDoc+merge: cria o documento de override se ainda não existir
+    // (categorias padrão não têm doc no Firestore até serem editadas).
+    const ref = doc(db, 'categories', id)
+    const snap = await getDoc(ref)
+    const payload = { ...data, updatedAt: serverTimestamp() }
+    // A query usa orderBy('createdAt') e exclui docs sem o campo — garante na 1ª escrita.
+    if (!snap.exists()) payload.createdAt = serverTimestamp()
+    await setDoc(ref, payload, { merge: true })
     setEditingId(null)
   }
 
   async function handleDelete(cat) {
     if (!window.confirm(`Deletar categoria "${cat.label}"? Os artigos desta categoria não serão apagados.`)) return
-    await deleteDoc(doc(db, 'categories', cat.id))
+    try {
+      await deleteDoc(doc(db, 'categories', cat.id))
+    } catch {
+      alert('Erro ao deletar categoria.')
+    }
   }
 
   async function handleCreate() {
     if (!newLabel.trim()) return
     setSaving(true)
-    const id = newLabel.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
-    await createCategory({ id, label: newLabel.trim(), icon: newIcon, custom: true })
-    setNewLabel('')
-    setNewIcon('book-open')
-    setShowNew(false)
-    setSaving(false)
+    try {
+      const id = slugifyCategory(newLabel)
+      if (!id) return alert('Nome inválido para gerar o id.')
+      await createCategory({ id, label: newLabel.trim(), icon: newIcon, custom: true })
+      setNewLabel('')
+      setNewIcon('book-open')
+      setShowNew(false)
+    } catch (err) {
+      alert(err.message || 'Erro ao criar categoria.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const customCats  = categories.filter(c => c.custom)
@@ -139,7 +160,7 @@ export default function ManageCategories() {
                 <div key={cat.id}>
                   {editingId === cat.id ? (
                     <div className="p-2">
-                      <EditRow cat={cat} onSave={handleSave} onDelete={handleDelete} onCancel={() => setEditingId(null)} />
+                      <EditRow cat={cat} onSave={handleSave} onCancel={() => setEditingId(null)} />
                     </div>
                   ) : (
                     <div className="flex items-center gap-3 px-3 py-2.5 hover:bg-wiki-bg-sidebar transition-colors">
@@ -170,11 +191,11 @@ export default function ManageCategories() {
               <div key={cat.id}>
                 {editingId === cat.id ? (
                   <div className="p-2">
-                    <EditRow cat={cat} onSave={handleSave} onDelete={null} onCancel={() => setEditingId(null)} />
+                    <EditRow cat={cat} onSave={handleSave} onCancel={() => setEditingId(null)} />
                   </div>
                 ) : (
                   <div className="flex items-center gap-3 px-3 py-2.5 hover:bg-wiki-bg-sidebar transition-colors">
-                    <span className="text-xl">{cat.icon}</span>
+                    <CategoryIcon name={cat.icon} size={18} className="flex-shrink-0" />
                     <span className="flex-1 text-sm font-medium text-wiki-charcoal">{cat.label}</span>
                     <button onClick={() => setEditingId(cat.id)} className="p-1.5 text-wiki-text-muted hover:text-wiki-teal transition-colors rounded hover:bg-wiki-silver/40">
                       <Pencil size={13} />
