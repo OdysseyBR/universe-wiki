@@ -96,6 +96,20 @@
     @apply px-2 py-1 border border-wiki-border;
   }
 
+  /* ── Pré-visualização de menção (hover) ─────────────── */
+  .wiki-preview {
+    @apply fixed z-40 w-80 max-w-[calc(100vw-16px)] bg-white border border-wiki-border shadow-xl rounded p-3 pointer-events-none print:hidden;
+    animation: wiki-preview-in 0.12s ease-out;
+  }
+  .wiki-preview-title   { @apply font-bold text-sm text-wiki-charcoal font-sans leading-snug mb-1; }
+  .wiki-preview-meta    { @apply flex items-center gap-1.5 text-[11px] text-wiki-text-muted mb-1.5 flex-wrap; }
+  .wiki-preview-summary { @apply text-xs text-wiki-text leading-snug line-clamp-3; }
+  .wiki-preview-hint    { @apply text-[10px] text-wiki-text-muted mt-2 pt-1.5 border-t border-wiki-border; }
+  @keyframes wiki-preview-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: none; }
+  }
+
   /* ── Índice automático ──────────────────────────────── */
   .wiki-toc {
     @apply border border-wiki-border bg-wiki-bg-sidebar text-sm mb-4 inline-block min-w-48 max-w-xs;

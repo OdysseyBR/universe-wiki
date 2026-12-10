@@ -81,6 +81,18 @@ Ou seja: `[[código|o que você quer exibir]]`.
   - `[[nao-existe]]` → "Artigo 'nao-existe' não existe ainda"
   - `[[Nome Repetido]]` sem código → aviso de **ambiguidade**, pedindo o código
 
+### 5. Pré-visualização ao passar o mouse
+
+Ao passar o mouse sobre uma menção na página do artigo, um **cartão pequeno**
+mostra o artigo mencionado — título, categoria e resumo — antes de clicar:
+
+- Aparece depois de ~0,3 s de hover (não pisca ao mover o mouse pelo texto)
+- Se não houver espaço abaixo do link, o cartão **abre para cima**
+- Admin vê o `[[código]]` no canto do cartão
+- Artigos **sem resumo** mostram só título e categoria
+- Só funciona com mouse real — em celular, o toque navega direto pro artigo
+- O HTML pré-renderizado (crawlers) não muda: robôs não passam mouse 😉
+
 ---
 
 ## Artigos antigos (sem código ainda)

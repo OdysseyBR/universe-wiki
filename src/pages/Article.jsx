@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { getArticle, deleteArticle, getAllArticles, CATEGORY_LABELS, CATEGORY_ICONS } from '../lib/db'
@@ -102,6 +102,66 @@ export default function Article() {
       setCodeCopied(true)
       setTimeout(() => setCodeCopied(false), 1500)
     } catch { /* clipboard indisponível: nada a fazer */ }
+  }
+
+  // ── Pré-visualização de menção (hover) ─────────────────────────────────────
+  // Delegado no container do conteúdo: o href já carrega /article/{id} e o
+  // artigo é buscado na lista carregada — nenhuma requisição extra. Só
+  // dispositivos com mouse de verdade (hover); toque navega direto.
+  const [preview, setPreview]       = useState(null) // { article, style }
+  const byIdRef                     = useRef(new Map())
+  const canHoverRef                 = useRef(false)
+  const showTimerRef                = useRef(null)
+  const hideTimerRef                = useRef(null)
+
+  useEffect(() => {
+    canHoverRef.current = window.matchMedia('(hover: hover)').matches
+    return () => {
+      clearTimeout(showTimerRef.current)
+      clearTimeout(hideTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    byIdRef.current = new Map(allArticles.map(a => [a.id, a]))
+  }, [allArticles])
+
+  function showPreview(linkEl, target) {
+    const r = linkEl.getBoundingClientRect()
+    const width = 320 // w-80 do card
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8))
+    // Sem espaço abaixo do link? Abre para cima.
+    const above = window.innerHeight - r.bottom < 200 && r.top > 210
+    const style = above
+      ? { left, bottom: window.innerHeight - r.top + 8 }
+      : { left, top: r.bottom + 8 }
+    setPreview({ article: target, style })
+  }
+
+  function handlePreviewOver(e) {
+    if (!canHoverRef.current) return
+    const link = e.target.closest?.('a.wiki-link')
+    if (!link) return
+    const m = (link.getAttribute('href') || '').match(/^\/article\/([^/?#]+)/)
+    const target = m && byIdRef.current.get(m[1])
+    if (!target) return
+    clearTimeout(hideTimerRef.current) // entrou em outro link: cancela o sair
+    if (preview?.article.id === target.id) return
+    clearTimeout(showTimerRef.current)
+    showTimerRef.current = setTimeout(() => showPreview(link, target), 300)
+  }
+
+  function handlePreviewOut(e) {
+    if (!e.target.closest?.('a.wiki-link')) return
+    clearTimeout(showTimerRef.current)
+    clearTimeout(hideTimerRef.current)
+    hideTimerRef.current = setTimeout(() => setPreview(null), 180)
+  }
+
+  function handlePreviewLeave() {
+    clearTimeout(showTimerRef.current)
+    clearTimeout(hideTimerRef.current)
+    setPreview(null)
   }
 
   useEffect(() => {
@@ -288,8 +348,29 @@ export default function Article() {
         {/* Conteúdo */}
         <div
           className="wiki-content clearfix"
+          onMouseOver={handlePreviewOver}
+          onMouseOut={handlePreviewOut}
+          onMouseLeave={handlePreviewLeave}
           dangerouslySetInnerHTML={{ __html: parsedContent || '<p class="text-wiki-text-muted italic">Sem conteúdo ainda.</p>' }}
         />
+
+        {/* Pré-visualização da menção sob o mouse */}
+        {preview && (
+          <div className="wiki-preview" style={preview.style}>
+            <div className="wiki-preview-title">{preview.article.title}</div>
+            <div className="wiki-preview-meta">
+              <CategoryIcon name={CATEGORY_ICONS[preview.article.category] || 'scroll'} size={12} />
+              <span>{CATEGORY_LABELS[preview.article.category] || preview.article.category}</span>
+              {isAdmin && preview.article.code && (
+                <span className="font-mono text-[10px] ml-auto text-wiki-text-muted">[[{preview.article.code}]]</span>
+              )}
+            </div>
+            {preview.article.summary && (
+              <p className="wiki-preview-summary">{preview.article.summary}</p>
+            )}
+            <div className="wiki-preview-hint">clique para abrir o artigo →</div>
+          </div>
+        )}
 
         {/* Listas detalhadas */}
         {article.richLists?.length > 0 && (
