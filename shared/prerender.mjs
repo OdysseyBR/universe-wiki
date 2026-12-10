@@ -10,29 +10,20 @@ import { DEFAULT_CATEGORIES } from './categories.js'
 import { mergeUniverses, getUniverseLabel } from './universes.js'
 import {
   SITE_URL, SITE_NAME, SITE_TAGLINE, DEFAULT_DESCRIPTION,
-  DEFAULT_OG_IMAGE, DEFAULT_ROBOTS, NOINDEX_ROBOTS,
+  DEFAULT_OG_IMAGE, DEFAULT_ROBOTS, NOINDEX_ROBOTS, escapeHtml,
 } from './site.js'
+import { parseWikiLinks } from './wikilink.js'
 
 // Reexportados para quem importa de prerender.mjs (funções em /api).
 export {
   SITE_URL, SITE_NAME, SITE_TAGLINE, DEFAULT_DESCRIPTION,
-  DEFAULT_OG_IMAGE, DEFAULT_ROBOTS, NOINDEX_ROBOTS,
+  DEFAULT_OG_IMAGE, DEFAULT_ROBOTS, NOINDEX_ROBOTS, escapeHtml,
 }
+export { parseWikiLinks }
 
 const SEO_START = '<!-- SEO_DYNAMIC_START -->'
 const SEO_END   = '<!-- SEO_DYNAMIC_END -->'
 const ROOT_TAG  = '<div id="root"></div>'
-
-// ─── Util ────────────────────────────────────────────────────────────────────
-
-export function escapeHtml(s) {
-  return String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
 
 const ENTITIES = {
   '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>',
@@ -70,19 +61,8 @@ export function iso(date) {
   return isNaN(d) ? '' : d.toISOString()
 }
 
-// Converte [[Título]] em <a href="/article/id"> — mesma regra do cliente
-// (src/lib/wikilink.js). Títulos inexistentes viram texto simples.
-export function parseWikiLinks(html, articles = []) {
-  const titleMap = {}
-  articles.forEach(a => { if (a.title) titleMap[a.title.toLowerCase()] = a.id })
-  return String(html ?? '').replace(/\[\[([^\]]+)\]\]/g, (match, title) => {
-    const key = title.trim().toLowerCase()
-    const id = titleMap[key]
-    return id
-      ? `<a href="/article/${id}" class="wiki-link">${escapeHtml(title.trim())}</a>`
-      : `<span class="wiki-link-broken">${escapeHtml(title.trim())}</span>`
-  })
-}
+// A resolução de [[menções]] vive em shared/wikilink.js (fonte única, usada
+// também pelo cliente) e é reexportada acima.
 
 // ─── Bloco de metadados (título, description, OG, JSON-LD) ───────────────────
 

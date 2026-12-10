@@ -23,9 +23,10 @@ são enviados normalmente pelos campos do editor depois da importação.
 | Entra no arquivo ✅ | Não entra no arquivo ❌ |
 |---|---|
 | Título, resumo, categoria, universo, tags | Imagens da infobox (`infoboxImages`) |
-| Conteúdo completo (negrito, títulos, listas, `[[links]]`) | Áudio da infobox (`infoboxAudio`) |
-| Linhas da infobox (rótulo + valor + tipo) | `<img>` coladas no conteúdo |
-| Tabelas: título, **colunas** (nome + tipo) e **linhas** (células) | Células de coluna de imagem (ficam vazias) |
+| **Código único da menção** (`code`) | Áudio da infobox (`infoboxAudio`) |
+| Conteúdo completo (negrito, títulos, listas, `[[códigos]]`) | `<img>` coladas no conteúdo |
+| Linhas da infobox (rótulo + valor + tipo) | Células de coluna de imagem (ficam vazias) |
+| Tabelas: título, **colunas** (nome + tipo) e **linhas** (células) | |
 
 > **Por que?** As imagens ficam no Cloudinary, que é de cada wiki — uma URL de
 > uma wiki não funciona em outra. A *estrutura* viaja (as colunas são
@@ -64,9 +65,10 @@ IA (chat) — basta seguir o formato.
     "summary": "Uma frase descrevendo este artigo.",
     "category": "reinos-e-nacoes",
     "universe": "vaha",
+    "code": "reino-de-teste",
     "tags": ["reino", "medieval"],
 
-    "content": "<p>Texto com <strong>negrito</strong>, <em>itálico</em> e um link wiki: [[Geografia]].</p><h2> História</h2><p>Parágrafo...</p>",
+    "content": "<p>Texto com <strong>negrito</strong>, <em>itálico</em> e uma menção wiki: [[montanha-gath]].</p><h2> História</h2><p>Parágrafo...</p>",
 
     "infobox": [
       { "type": "section", "label": "Geral",    "value": "" },
@@ -103,8 +105,9 @@ IA (chat) — basta seguir o formato.
 | `article.summary` | — | Resumo (uma frase) |
 | `article.category` | — | **Slug** de uma categoria existente, ex.: `reinos-e-nacoes`. Se não existir, a wiki avisa e usa a primeira categoria |
 | `article.universe` | — | **Id** de um universo existente, ex.: `vaha`. Se não existir, a wiki avisa e você escolhe antes de salvar |
+| `article.code` | — | Código único da menção (slug: minúsculas e hífens), ex.: `reino-de-teste`. Se vier vazio, o editor gera um a partir do título. Se já pertencer a outro artigo, a wiki avisa — troque antes de salvar |
 | `article.tags` | — | Lista de textos: `["a", "b"]` |
-| `article.content` | — | HTML do conteúdo. Aceita: `<p>`, `<strong>`, `<em>`, `<h2>`, `<h3>`, `<ul>/<ol>/<li>`, `<blockquote>`, `<hr>`, e links wiki no texto `[[Título do Artigo]]` |
+| `article.content` | — | HTML do conteúdo. Aceita: `<p>`, `<strong>`, `<em>`, `<h2>`, `<h3>`, `<ul>/<ol>/<li>`, `<blockquote>`, `<hr>`, e menções no texto no formato `[[código-do-artigo]]` (ou `[[código|texto customizado]]`) — veja o guia de [menções por código](mencoes-por-codigo.md) |
 | `article.infobox` | — | Lista de linhas (até **15**) |
 | `infobox[].type` | — | `"normal"` (padrão), `"sub"` (• subitem) ou `"section"` (título de seção) |
 | `infobox[].label` / `value` | — | Rótulo e valor da linha |
@@ -176,6 +179,8 @@ A importação **só preenche o editor**. O artigo só vai ao ar quando você cl
 | `Arquivo com X tabelas... / colunas... / linhas...` | Limite aplicado |
 | `A categoria "X" não existe nesta wiki — usada "Y"` | Slug de categoria inválido → primeira categoria válida |
 | `O universo "X" não existe nesta wiki — escolha um universo` | Universo inválido → fique em branco até você escolher |
+| `O código "X" foi normalizado para "y"` | Código com maiúsculas/espaços → ajustado pro formato de slug |
+| `O código "X" já é usado por outro artigo — troque antes de salvar` | Conflito de menção: troque o código no editor (ou deixe o salvar sugerir um livre) |
 | `Tabela "X" sem colunas foi ignorada` | Tabela malformada |
 
 ---
@@ -215,6 +220,12 @@ Em caixas de diálogo do navegador, em português, listados um por linha.
 **O arquivo funciona entre wikis diferentes?**
 O formato sim; as URLs de imagem não (são do Cloudinary de cada wiki). Por isso
 a mídia fica de fora.
+
+**E o código da menção (`code`) — importa junto?**
+Sim. Ao importar, o código vai para o campo do editor. Se ele já pertencer a
+outro artigo da wiki, a importação avisa e o botão **Salvar** oferece
+automaticamente um código livre (`reino-de-teste-2`, `reino-de-teste-3`…). No
+modo editar, o código do próprio artigo nunca conta como conflito.
 
 ---
 

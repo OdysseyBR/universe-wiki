@@ -11,3 +11,16 @@ export const DEFAULT_DESCRIPTION =
 export const DEFAULT_OG_IMAGE = `${SITE_URL}/og-image.png`
 export const DEFAULT_ROBOTS   = 'index,follow,max-image-preview:large,max-snippet:-1'
 export const NOINDEX_ROBOTS   = 'noindex,follow'
+
+// Escapa texto para inserção em HTML — compartilhado entre o pré-render do
+// servidor (metadados, sitemap, artigos) e o resolvedor de menções
+// (shared/wikilink.js), para existir UMA única implementação da barreira
+// anti-XSS. Não remover os 5 escapes: são eles que impedem injeção.
+export function escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}

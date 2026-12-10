@@ -92,7 +92,17 @@ export default function Article() {
   const [deleting, setDeleting]     = useState(false)
   const [parsedContent, setParsedContent] = useState('')
   const [toc, setToc]               = useState([])
+  const [codeCopied, setCodeCopied] = useState(false)
   const universes = useUniverses()
+
+  // Clique no código copia a menção [[código]] pronta pra colar em outro artigo.
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(`[[${article.code}]]`)
+      setCodeCopied(true)
+      setTimeout(() => setCodeCopied(false), 1500)
+    } catch { /* clipboard indisponível: nada a fazer */ }
+  }
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -200,6 +210,15 @@ export default function Article() {
           {article.tags?.map(tag => (
             <span key={tag} className="category-tag">#{tag}</span>
           ))}
+          {isAdmin && article.code && (
+            <button
+              onClick={copyCode}
+              className="category-tag font-mono hover:border-wiki-teal hover:text-wiki-teal transition-colors"
+              title="Código único deste artigo — clique para copiar a menção [[código]]"
+            >
+              {codeCopied ? 'copiado!' : `[[${article.code}]]`}
+            </button>
+          )}
           {article.updatedAt?.toDate && (
             <span className="flex items-center gap-1 ml-auto">
               <Clock size={10} />

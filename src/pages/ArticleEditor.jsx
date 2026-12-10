@@ -3,15 +3,16 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
-import { createArticle, updateArticle, getArticle, subscribeToCategorias, slugifyCategory } from '../lib/db'
+import { createArticle, updateArticle, getArticle, getAllArticles, subscribeToCategorias, slugifyCategory } from '../lib/db'
 import { useUniverses } from '../lib/universes'
 import { serializeArticle, parseArticleFile } from '../../shared/articlefile'
+import { generateCode, uniqueCode, slugifyCode } from '../../shared/wikilink'
 import { CategoryIcon } from '../lib/categoryIcons'
 import CategoryModal from '../components/CategoryModal'
 import UniverseSelector from '../components/UniverseSelector'
 import InfoboxEditor from '../components/InfoboxEditor'
 import RichListEditor from '../components/RichList'
-import { Bold, Italic, List, ListOrdered, Quote, Minus, Heading2, Heading3, ArrowLeft, Save, Loader, Plus, Upload, Download } from 'lucide-react'
+import { Bold, Italic, List, ListOrdered, Quote, Minus, Heading2, Heading3, ArrowLeft, Save, Loader, Plus, Upload, Download, AtSign, Copy, Check } from 'lucide-react'
 import Seo from '../components/Seo'
 
 function ToolbarBtn({ onClick, active, title, children }) {
@@ -32,6 +33,8 @@ export default function ArticleEditor() {
   const [title, setTitle]                     = useState('')
   const [summary, setSummary]                 = useState('')
   const [category, setCategory]               = useState(searchParams.get('category') || 'characters')
+  const [code, setCode]                       = useState('')
+  const [codeTouched, setCodeTouched]         = useState(false)
   const [tags, setTags]                       = useState('')
   const [infoboxImages, setInfoboxImages]     = useState(['', '', ''])
   const [infoboxAudio, setInfoboxAudio]       = useState('')
@@ -42,6 +45,10 @@ export default function ArticleEditor() {
   const [loading, setLoading]                 = useState(isEditing)
   const [categories, setCategories]           = useState([])
   const [showCatModal, setShowCatModal]       = useState(false)
+  const [allArticles, setAllArticles]         = useState([])
+  const [showMention, setShowMention]         = useState(false)
+  const [mentionQuery, setMentionQuery]       = useState('')
+  const [codeCopied, setCodeCopied]           = useState(false)
   const fileInputRef                          = useRef(null)
   const universes                             = useUniverses()
 
@@ -50,10 +57,22 @@ export default function ArticleEditor() {
     return () => unsub()
   }, [])
 
+  // Lista de artigos: alimenta o picker de menções e a checagem de unicidade
+  // do código (recarregada fresca em handleSave antes de gravar).
+  useEffect(() => {
+    getAllArticles().then(setAllArticles).catch(() => {})
+  }, [])
+
+  // O código acompanha o título enquanto o admin não editar o campo na mão —
+  // a partir daí ele é seu (edição manual marca codeTouched).
+  useEffect(() => {
+    if (!codeTouched) setCode(generateCode(title))
+  }, [title, codeTouched])
+
   const editor = useEditor({
     extensions: [
       StarterKit,
-      Placeholder.configure({ placeholder: 'Escreva o conteúdo do artigo aqui...' }),
+      Placeholder.configure({ placeholder: 'Escreva o conteúdo do artigo aqui... Use [[código]] para mencionar outro artigo.' }),
     ],
     editorProps: { attributes: { class: 'tiptap-editor' } },
   })
@@ -71,6 +90,8 @@ export default function ArticleEditor() {
           setInfobox(data.infobox || [])
           setRichLists(data.richLists || [])
           setUniverse(data.universe || 'geral')
+          setCode(data.code || '')
+          setCodeTouched(Boolean(data.code))
           editor.commands.setContent(data.content || '')
         }
         setLoading(false)
@@ -81,10 +102,31 @@ export default function ArticleEditor() {
   async function handleSave() {
     if (!title.trim()) return alert('O título é obrigatório.')
     setSaving(true)
+
+    // ── Código único da menção ──
+    // Busca a lista fresca (não a carregada na abertura) para a unicidade
+    // valer mesmo se outro artigo foi criado nesse meio-tempo.
+    const fresh = await getAllArticles().catch(() => allArticles)
+    let finalCode = slugifyCode(code) || generateCode(title) || 'artigo'
+    const others = fresh.filter(a => a.id !== id)
+    const taken = others.find(a => (a.code || '').toLowerCase() === finalCode)
+    if (taken) {
+      const suggestion = uniqueCode(finalCode, others.map(a => a.code || ''))
+      const okUse = confirm(
+        `O código "${finalCode}" já é usado pelo artigo "${taken.title}".\n\n` +
+        `Usar "${suggestion}" neste artigo?`
+      )
+      if (!okUse) { setSaving(false); return }
+      finalCode = suggestion
+      setCode(finalCode)
+      setCodeTouched(true)
+    }
+
     const data = {
       title: title.trim(),
       summary: summary.trim(),
       category,
+      code: finalCode,
       tags: tags.split(',').map(t => t.trim()).filter(Boolean),
       content: editor?.getHTML() || '',
       infoboxImages,
@@ -114,6 +156,7 @@ export default function ArticleEditor() {
       summary,
       category,
       universe,
+      code,
       tags: tags.split(',').map(t => t.trim()).filter(Boolean),
       content: editor?.getHTML() || '',
       infobox,
@@ -139,7 +182,13 @@ export default function ArticleEditor() {
     let text
     try { text = await file.text() } catch { alert('Não foi possível ler o arquivo.'); return }
 
-    const result = parseArticleFile(text, { categories, universes })
+    const result = parseArticleFile(text, {
+      categories,
+      universes,
+      // Códigos de OUTROS artigos: se o arquivo trouxer um já usado, avisa
+      // antes de preencher (a trava definitiva continua no salvar).
+      codes: allArticles.filter(a => a.id !== id).map(a => a.code || '').filter(Boolean),
+    })
     if (!result.ok) {
       alert(`Não foi possível importar "${file.name}":\n\n• ${result.errors.join('\n• ')}`)
       return
@@ -156,11 +205,71 @@ export default function ArticleEditor() {
     setSummary(a.summary)
     setCategory(a.category)
     setUniverse(a.universe)
+    setCode(a.code || '')
+    setCodeTouched(Boolean(a.code))
     setTags(a.tags.join(', '))
     setInfobox(a.infobox)
     setRichLists(a.richLists)
     editor?.commands.setContent(a.content)
   }
+
+  // ── Menções ────────────────────────────────────────────────────────────────
+
+  // Copia a menção [[código]] pronta pra colar em outro artigo.
+  async function copyMention() {
+    const c = code.trim()
+    if (!c) return
+    try {
+      await navigator.clipboard.writeText(`[[${c}]]`)
+      setCodeCopied(true)
+      setTimeout(() => setCodeCopied(false), 1500)
+    } catch { /* clipboard indisponível */ }
+  }
+
+  // Insere [[código]] (ou [[Título]] no artigo antigo ainda sem código)
+  // no cursor do editor.
+  function insertMention(article) {
+    const target = article.code || article.title
+    editor?.chain().focus().insertContent(`[[${target}]]`).run()
+    setShowMention(false)
+    setMentionQuery('')
+  }
+
+  // Migração dos artigos antigos: gera e SALVA códigos para quem ainda não
+  // tem (unicidade garantida pela ordem — os repetidos ganham -2, -3…).
+  async function backfillCodes() {
+    const missing = allArticles.filter(a => !a.code)
+    if (!missing.length) return
+    if (!confirm(`Gerar códigos para ${missing.length} artigo(s)? Será salvo automaticamente.`)) return
+    try {
+      const used = allArticles.map(a => a.code || '').filter(Boolean)
+      for (const a of missing) {
+        const c = uniqueCode(generateCode(a.title) || 'artigo', used)
+        used.push(c)
+        await updateArticle(a.id, { code: c })
+      }
+      setAllArticles(await getAllArticles())
+      alert('Códigos gerados com sucesso!')
+    } catch {
+      alert('Erro ao gerar códigos. Tente novamente.')
+    }
+  }
+
+  // Conflito do código digitado com outro artigo (aviso em tempo real).
+  const codeConflict = (() => {
+    const c = code.trim().toLowerCase()
+    if (!c) return null
+    return allArticles.find(a => a.id !== id && (a.code || '').toLowerCase() === c) || null
+  })()
+
+  // Lista filtrada do picker de menções.
+  const mentionList = allArticles.filter(a => {
+    const q = mentionQuery.trim().toLowerCase()
+    if (!q) return true
+    return (a.title || '').toLowerCase().includes(q) || (a.code || '').toLowerCase().includes(q)
+  })
+
+  const missingCodeCount = allArticles.filter(a => !a.code).length
 
   if (loading) return <div className="flex items-center justify-center py-20"><Loader size={24} className="animate-spin text-wiki-teal" /></div>
 
@@ -233,6 +342,35 @@ export default function ArticleEditor() {
             className="w-full border border-wiki-border bg-white px-3 py-2.5 text-xl font-bold text-wiki-charcoal placeholder-wiki-silver focus:outline-none focus:border-wiki-navy font-sans" />
         </div>
 
+        {/* Código da menção */}
+        <div>
+          <label className="block text-xs font-bold text-wiki-text-muted uppercase tracking-wider mb-2">
+            Código da menção <span className="normal-case font-normal">(único no wiki — dois artigos podem ter o mesmo título)</span>
+          </label>
+          <div className="flex gap-2">
+            <input type="text" value={code}
+              onChange={e => { setCodeTouched(true); setCode(e.target.value) }}
+              onBlur={() => setCode(c => slugifyCode(c))}
+              placeholder="gerado a partir do título"
+              className="flex-1 border border-wiki-border bg-white px-3 py-2.5 text-sm font-mono text-wiki-charcoal placeholder-wiki-silver focus:outline-none focus:border-wiki-navy" />
+            <button type="button" onClick={copyMention} className="btn-wiki"
+              title="Copiar a menção [[código]] pronta pra colar em outro artigo">
+              {codeCopied ? <Check size={14} className="text-wiki-teal" /> : <Copy size={14} />}
+              {codeCopied ? 'Copiado!' : 'Copiar menção'}
+            </button>
+          </div>
+          <p className="text-xs mt-1.5 text-wiki-text-muted">
+            Mencione este artigo em qualquer outro escrevendo{' '}
+            <code className="font-mono bg-wiki-bg-sidebar px-1 py-0.5 rounded border border-wiki-border">[[{code || 'código'}]]</code>
+            {' '}— ou use o botão <AtSign size={11} className="inline" /> na barra do conteúdo.
+          </p>
+          {codeConflict && (
+            <p className="text-xs mt-1.5 text-wiki-red">
+              ⚠ Este código já é usado pelo artigo “{codeConflict.title}” — troque antes de salvar.
+            </p>
+          )}
+        </div>
+
         {/* Resumo */}
         <div>
           <label className="block text-xs font-bold text-wiki-text-muted uppercase tracking-wider mb-2">Resumo</label>
@@ -277,6 +415,41 @@ export default function ArticleEditor() {
               <ToolbarBtn onClick={() => editor?.chain().focus().toggleOrderedList().run()} active={editor?.isActive('orderedList')} title="Lista numerada"><ListOrdered size={14} /></ToolbarBtn>
               <ToolbarBtn onClick={() => editor?.chain().focus().toggleBlockquote().run()} active={editor?.isActive('blockquote')} title="Citação"><Quote size={14} /></ToolbarBtn>
               <ToolbarBtn onClick={() => editor?.chain().focus().setHorizontalRule().run()} title="Separador"><Minus size={14} /></ToolbarBtn>
+              <div className="w-px h-4 bg-wiki-border mx-0.5" />
+              <div className="relative">
+                <ToolbarBtn onClick={() => setShowMention(v => !v)} active={showMention} title="Mencionar outro artigo">
+                  <AtSign size={14} />
+                </ToolbarBtn>
+                {showMention && (
+                  <div className="absolute z-20 left-0 top-full mt-1 w-80 bg-white border border-wiki-border shadow-lg rounded">
+                    <input
+                      type="text" autoFocus value={mentionQuery}
+                      onChange={e => setMentionQuery(e.target.value)}
+                      placeholder="Buscar artigo ou código..."
+                      className="w-full px-3 py-2 text-sm border-b border-wiki-border outline-none focus:border-wiki-navy placeholder-wiki-silver" />
+                    <div className="max-h-56 overflow-y-auto">
+                      {mentionList.map(a => (
+                        <button key={a.id} type="button" onClick={() => insertMention(a)}
+                          className="w-full text-left px-3 py-2 flex items-center justify-between gap-2 hover:bg-wiki-bg-sidebar transition-colors">
+                          <span className="text-sm text-wiki-charcoal truncate">{a.title}</span>
+                          <span className={`text-xs font-mono shrink-0 ${a.code ? 'text-wiki-text-muted' : 'text-wiki-red/70'}`}>
+                            {a.code || 'sem código'}
+                          </span>
+                        </button>
+                      ))}
+                      {!mentionList.length && (
+                        <p className="px-3 py-3 text-xs text-wiki-text-muted italic">Nenhum artigo encontrado.</p>
+                      )}
+                    </div>
+                    {missingCodeCount > 0 && (
+                      <button type="button" onClick={backfillCodes}
+                        className="w-full px-3 py-2 text-xs text-left text-wiki-teal hover:bg-wiki-bg-sidebar border-t border-wiki-border transition-colors">
+                        Gerar códigos para {missingCodeCount} artigo(s) sem código
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="p-4 min-h-64">
               <EditorContent editor={editor} />

@@ -14,6 +14,7 @@ const fullArticle = {
   summary: 'Um reino usado só pra teste.',
   category: 'reinos-e-nacoes',
   universe: 'vaha',
+  code: 'reino-de-teste',
   tags: ['reino', 'teste', 'reino'], // duplicada
   content: '<p>Liga com <strong>negrito</strong> e <span>[[Outro]]</span>.</p><img src="https://x/img.png"><script>alert(1)</script>',
   infobox: [
@@ -43,6 +44,7 @@ console.log('\n== serializeArticle (export) ==')
   check('exportedAt ISO', typeof file.exportedAt === 'string' && !Number.isNaN(Date.parse(file.exportedAt)))
   const a = file.article
   check('titulo', a.title === 'Reino de Teste')
+  check('code presente e slug', a.code === 'reino-de-teste', a.code)
   check('tags deduplicadas', JSON.stringify(a.tags) === JSON.stringify(['reino', 'teste']), JSON.stringify(a.tags))
   check('img removida do content', !/<img/i.test(a.content))
   check('script removida do content', !/<script/i.test(a.content))
@@ -62,6 +64,7 @@ console.log('\n== serializeArticle (export) ==')
   check('importa ok', back.ok, back.errors.join('; '))
   check('sem erros', back.errors.length === 0)
   check('titulo igual', back.article.title === 'Reino de Teste')
+  check('code igual no roundtrip', back.article.code === 'reino-de-teste', back.article.code)
   check('tags iguais', JSON.stringify(back.article.tags) === JSON.stringify(['reino', 'teste']))
   check('infobox igual', JSON.stringify(back.article.infobox) === JSON.stringify(a.infobox))
   check('listas iguais', JSON.stringify(back.article.richLists) === JSON.stringify(a.richLists))
@@ -183,6 +186,34 @@ console.log('\n== parse: mídia detectada vira aviso ==')
   check('aviso de midia da infobox', r.warnings.some(w => w.includes('infobox')), r.warnings.join('; '))
   check('aviso de midia no conteudo', r.warnings.some(w => w.includes('conteúdo')), r.warnings.join('; '))
   check('img de fato removida', !/<img/i.test(r.article.content))
+}
+
+console.log('\n== parse: código da menção ==')
+{
+  const mk = (code, opts = {}) => parseArticleFile(JSON.stringify({
+    format: ARTICLE_FILE_FORMAT, version: 1,
+    article: { title: 'Com Código', ...(code !== undefined ? { code } : {}) },
+  }), opts)
+
+  const semCode = mk(undefined)
+  check('sem code no arquivo -> vazio', semCode.ok && semCode.article.code === '')
+
+  const okCode = mk('meu-artigo')
+  check('code valido passa sem aviso', okCode.ok && okCode.article.code === 'meu-artigo' && okCode.warnings.length === 0, okCode.warnings.join('; '))
+
+  const upper = mk('Meu-Artigo')
+  check('code maiusculo normaliza', upper.ok && upper.article.code === 'meu-artigo')
+  check('normalizacao avisa', upper.warnings.some(w => w.includes('normalizado')), upper.warnings.join('; '))
+
+  const invalid = mk('!!!')
+  check('code sem caracteres validos vira vazio', invalid.ok && invalid.article.code === '')
+  check('invalido avisa', invalid.warnings.some(w => w.includes('caracteres válidos')), invalid.warnings.join('; '))
+
+  const conflito = mk('thar', { codes: ['thar', 'outro'] })
+  check('code duplicado avisa', conflito.ok && conflito.warnings.some(w => w.includes('já é usado')), conflito.warnings.join('; '))
+
+  const proprio = mk('thar', { codes: ['outro'] })
+  check('code proprio nao conflita', proprio.ok && proprio.warnings.length === 0, proprio.warnings.join('; '))
 }
 
 console.log(failures === 0 ? '\nTODOS OS TESTES PASSARAM\n' : `\n${failures} FALHA(S)\n`)

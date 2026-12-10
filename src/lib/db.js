@@ -119,6 +119,7 @@ export async function searchArticles(term) {
   return all.filter(a =>
     a.title?.toLowerCase().includes(t) ||
     a.summary?.toLowerCase().includes(t) ||
+    (a.code || '').toLowerCase().includes(t) ||
     (a.tags || []).some(tag => tag.toLowerCase().includes(t))
   )
 }

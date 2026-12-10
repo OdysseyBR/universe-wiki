@@ -8,6 +8,8 @@
 // Módulo puro (sem dependências): roda no browser (ArticleEditor) e no Node
 // (scripts/test-articlefile.mjs), igual aos demais módulos de shared/.
 
+import { slugifyCode } from './wikilink.js'
+
 export const ARTICLE_FILE_FORMAT = 'vaha-wiki-article'
 export const ARTICLE_FILE_VERSION = 1
 
@@ -175,6 +177,7 @@ export function serializeArticle(article = {}) {
       summary: str(article.summary).trim(),
       category: str(article.category),
       universe: str(article.universe),
+      code: slugifyCode(str(article.code)),
       tags: normTags(article.tags, warnings),
       content,
       infobox: normInfobox(article.infobox, warnings),
@@ -258,11 +261,30 @@ export function parseArticleFile(text, opts = {}) {
     }
   }
 
+  // Código da menção: normaliza para slug e avisa se já pertence a outro
+  // artigo (a trava definitiva de unicidade acontece ao salvar).
+  let code = str(a.code).trim()
+  if (code) {
+    const normalized = slugifyCode(code)
+    if (!normalized) {
+      warnings.push(`O código "${code}" não tem caracteres válidos — ficará vazio e será gerado do título.`)
+      code = ''
+    } else if (normalized !== code) {
+      warnings.push(`O código "${code}" foi normalizado para "${normalized}".`)
+      code = normalized
+    }
+    const usedCodes = Array.isArray(opts.codes) ? opts.codes : null
+    if (code && usedCodes && usedCodes.some(c => String(c ?? '').toLowerCase() === code)) {
+      warnings.push(`O código "${code}" já é usado por outro artigo — troque antes de salvar.`)
+    }
+  }
+
   const article = {
     title,
     summary: str(a.summary).trim(),
     category,
     universe,
+    code,
     tags: normTags(a.tags, warnings),
     content: sanitizeHtml(stripMedia(str(a.content))),
     infobox: normInfobox(a.infobox, warnings),

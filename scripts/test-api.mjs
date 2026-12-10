@@ -78,7 +78,7 @@ console.log('\n== renderArticle (artigo fictício) ==')
     category: 'reinos-e-nacoes',
     universe: 'vaha',
     summary: 'Um reino usado só para teste.',
-    content: '<p>Liga a <span>[[Geografia]]</span> e a [[Inexistente]].</p>',
+    content: '<p>Liga a <span>[[Geografia]]</span>, a [[Inexistente]] e vai em [[reino-xpto]].</p>',
     tags: ['reino', 'teste'],
     createdAt: new Date('2024-03-10T12:00:00Z'),
     updatedAt: new Date('2025-01-05T12:00:00Z'),
@@ -87,7 +87,11 @@ console.log('\n== renderArticle (artigo fictício) ==')
     richLists: [{ title: 'Reis', columns: [{ name: 'Nome', type: 'text' }], rows: [{ cells: ['Fulano'] }] }],
   }
   const shell = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
-  const allArticles = [article, { id: 'geo1', title: 'Geografia' }]
+  const allArticles = [
+    article,
+    { id: 'geo1', title: 'Geografia' },
+    { id: 'cod1', title: 'Nome Diferente', code: 'reino-xpto' },
+  ]
   const rendered = renderArticle({ article, articles: allArticles, categories: [], universes: [], canonical: undefined })
   const html = buildDocument(shell, rendered)
 
@@ -100,6 +104,8 @@ console.log('\n== renderArticle (artigo fictício) ==')
   check('datePublished', html.includes('article:published_time'))
   check('wikilink valido vira <a>', html.includes('href="/article/'))
   check('wikilink quebrado vira span', html.includes('wiki-link-broken'))
+  check('mencao POR CODIGO vira <a>', html.includes('href="/article/cod1"'))
+  check('codigo exibe o titulo do artigo', html.includes('>Nome Diferente</a>'))
   check('conteudo do artigo no root', html.includes('Liga a'))
   check('infobox na raiz', html.includes('Testópolis'))
   check('richList na raiz', html.includes('Reis') && html.includes('Fulano'))
