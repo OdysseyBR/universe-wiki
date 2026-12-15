@@ -19,6 +19,7 @@ import RichListEditor from '../components/RichList'
 import TimelineEditor from '../components/TimelineEditor'
 import RelationsEditor from '../components/RelationsEditor'
 import FamilyEditor from '../components/FamilyEditor'
+import AIAssistPanel from '../components/AIAssistPanel'
 import { Bold, Italic, List, ListOrdered, Quote, Minus, Heading2, Heading3, ArrowLeft, Save, Loader, Plus, Upload, Download, AtSign, Copy, Check, Eye, EyeOff } from 'lucide-react'
 import Seo from '../components/Seo'
 
@@ -35,7 +36,7 @@ export default function ArticleEditor() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const { user } = useAuth()
+  const { user, isAdmin } = useAuth()
   const isEditing = Boolean(id)
 
   const [title, setTitle]                     = useState(searchParams.get('title') || '')
@@ -196,6 +197,69 @@ export default function ArticleEditor() {
         navigate(`/article/${ref.id}`)
       }
     } catch { alert('Erro ao salvar.'); setSaving(false) }
+  }
+
+  // ── IA de edição (admin) ───────────────────────────────────────────────────
+  // O painel só SUGERE; estes handlers aplicam a sugestão aceita ao estado do
+  // editor. A gravação continua sendo exclusivamente pelo botão Salvar.
+
+  // Snapshot fresco do editor (chamado pelo painel na hora do pedido/sugestão).
+  function getCurrentArticle() {
+    return {
+      id: id || '',
+      title,
+      code,
+      category,
+      universe,
+      summary,
+      tags: tags.split(',').map(t => t.trim()).filter(Boolean),
+      content: editor?.getHTML() || '',
+      status,
+      timeline,
+      relations,
+      family,
+      infobox,
+    }
+  }
+
+  function handleApplyMeta(value) {
+    if (value.summary != null) setSummary(value.summary)
+    if (Array.isArray(value.tags)) setTags(value.tags.join(', '))
+  }
+
+  function handleApplyStructure(value) {
+    if (Array.isArray(value.relations)) {
+      setRelations(value.relations.map(r => ({ type: r.type || 'affiliation', code: r.code || '' })))
+    }
+    if (Array.isArray(value.timeline)) setTimeline(value.timeline)
+    if (value.family && typeof value.family === 'object') {
+      setFamily({
+        parents: Array.isArray(value.family.parents) ? value.family.parents : [],
+        spouses: Array.isArray(value.family.spouses) ? value.family.spouses : [],
+        children: Array.isArray(value.family.children) ? value.family.children : [],
+      })
+    }
+    if (value.category && categories.some(c => c.id === value.category)) setCategory(value.category)
+    if (value.universe) setUniverse(value.universe)
+  }
+
+  function handleApplyReview(value) {
+    if (value.reviewedHtml) editor?.commands.setContent(value.reviewedHtml)
+  }
+
+  function handleApplyDraft(value) {
+    if (value.title) setTitle(value.title)
+    if (value.summary != null) setSummary(value.summary)
+    if (Array.isArray(value.tags)) setTags(value.tags.join(', '))
+    if (value.content) editor?.commands.setContent(value.content)
+    if (value.category && categories.some(c => c.id === value.category)) setCategory(value.category)
+    if (value.universe && universes.some(u => u.id === value.universe)) setUniverse(value.universe)
+    if (!isEditing) setStatus('draft')
+  }
+
+  function handleInsertMentionCode(target) {
+    if (!target) return
+    editor?.chain().focus().insertContent(`[[${target}]]`).run()
   }
 
   // ── Exportar: baixa o artigo atual como arquivo .json ──────────────────────
@@ -369,6 +433,36 @@ export default function ArticleEditor() {
       </div>
 
       <div className="p-5 max-w-4xl space-y-6">
+
+        {/* IA de edição (admin): sempre com preview + Aceitar/Descartar */}
+        {isAdmin && (
+          <AIAssistPanel
+            article={{
+              id: id || '',
+              title,
+              code,
+              category,
+              universe,
+              summary,
+              tags: tags.split(',').map(t => t.trim()).filter(Boolean),
+              content: editor?.getHTML() || '',
+              status,
+              timeline,
+              relations,
+              family,
+            }}
+            getArticle={getCurrentArticle}
+            categories={categories}
+            universes={universes}
+            allArticles={allArticles}
+            isEditing={isEditing}
+            onApplyMeta={handleApplyMeta}
+            onApplyStructure={handleApplyStructure}
+            onApplyReview={handleApplyReview}
+            onApplyDraft={handleApplyDraft}
+            onInsertMention={handleInsertMentionCode}
+          />
+        )}
 
         {/* Categoria */}
         <div>

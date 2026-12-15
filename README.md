@@ -88,6 +88,8 @@ node scripts/test-search.mjs          # busca (shared/search.js)
 node scripts/test-reports.mjs         # relatos de erros (shared/reports.js + regras)
 node scripts/test-ask.mjs             # assistente de IA (partes puras)
 node scripts/test-ask.mjs --live      # + chamada real ao handler (usa .env.local)
+node scripts/test-assist.mjs          # IA de edição do admin (partes puras + auth)
+node scripts/test-assist.mjs --live   # + tarefa real no provedor (usa .env.local)
 node scripts/test-articlefile.mjs     # importar/exportar artigo
 ```
 
@@ -100,6 +102,10 @@ node scripts/test-articlefile.mjs     # importar/exportar artigo
   `/special/reports`. Detalhes em `docs/relatos-de-erros.md`.
 - **Perguntar à Vaha** (`/ask`) — assistente de IA em streaming, respostas baseadas só em
   artigos publicados, fontes citadas e clicáveis. Detalhes em `docs/assistente-ia.md`.
+- **IA de edição (admin)** — painel no editor com resumo/tags, relações/estrutura, revisão
+  de texto com diff, contradições, rascunho a partir de tópicos e menções determinísticas;
+  tudo com preview + Aceitar/Descartar, validado por token do Firebase + e-mail admin, e a
+  IA nunca salva sozinha. Detalhes em `docs/ia-edicao-admin.md`.
 - **Importar/exportar artigo** — `docs/importar-exportar-artigo.md`.
 
 ## Estrutura
@@ -111,10 +117,11 @@ src/
   lib/          firebase, db (Firestore), reports, diff, categoryIcons, cloudinary, wikilink
   pages/        Home, Category, Article, ArticleEditor, Search, Ask, Reports, Login, ...
 shared/         módulos PUROS compartilhados (site, API e mobile):
-                search, reports, ask, aimarkdown, articlefile, wikilink, categories, ...
-server/         helpers de servidor usados pelas funções /api (ai, askCore)
-api/            funções Vercel: ask.js (IA), page.js, sitemap.js, llms.js
-scripts/        testes em Node (test-search, test-reports, test-ask, test-articlefile)
+                search, reports, ask, aimarkdown, assist, articlefile, wikilink, ...
+server/         helpers de servidor usados pelas funções /api (ai, askCore, assistCore)
+api/            funções Vercel: ask.js (IA do leitor), assist.js (IA de edição admin),
+                page.js, sitemap.js, llms.js
+scripts/        testes em Node (test-search, test-reports, test-ask, test-assist, ...)
 docs/           documentação das funcionalidades
 public/         logo.svg (branca) e logo-black.svg (preta)
 marca/          arquivos de marca originais (SVG)

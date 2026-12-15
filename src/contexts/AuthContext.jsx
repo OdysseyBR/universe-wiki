@@ -34,8 +34,16 @@ export function AuthProvider({ children }) {
 
   const logout = () => firebaseSignOut(auth)
 
+  // ID token do Firebase para funções administrativas do servidor (ex.: IA de
+  // edição). Sempre lido do usuário ATUAL do Firebase, nunca guardado em estado.
+  const getToken = async (forceRefresh = false) => {
+    const current = auth.currentUser
+    if (!current) return ''
+    try { return await current.getIdToken(forceRefresh) } catch { return '' }
+  }
+
   return (
-    <AuthContext.Provider value={{ user, isAdmin, loading, loginGoogle, logout }}>
+    <AuthContext.Provider value={{ user, isAdmin, loading, loginGoogle, logout, getToken }}>
       {children}
     </AuthContext.Provider>
   )
