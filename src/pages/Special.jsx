@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import {
   ListTree, Clock, GitBranch, FileWarning, Shuffle, History,
-  Map as MapIcon, BookOpen, Info, FileText, ChevronRight,
+  Map as MapIcon, BookOpen, Info, FileText, ChevronRight, Flag,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import Seo from '../components/Seo'
@@ -21,7 +21,11 @@ const TOOLS = [
 export default function Special() {
   const { isAdmin } = useAuth()
   const tools = isAdmin
-    ? [...TOOLS, { to: '/special/drafts', label: 'Rascunhos (admin)', desc: 'Artigos salvos como rascunho — visíveis apenas para o admin.', icon: FileText }]
+    ? [
+        ...TOOLS,
+        { to: '/special/reports', label: 'Relatos de erros (admin)', desc: 'Erros e sugestões enviados pelos leitores, com fila de moderação.', icon: Flag },
+        { to: '/special/drafts', label: 'Rascunhos (admin)', desc: 'Artigos salvos como rascunho — visíveis apenas para o admin.', icon: FileText },
+      ]
     : TOOLS
 
   return (

@@ -16,6 +16,7 @@ import BrokenLinks from './pages/BrokenLinks'
 import RecentChanges from './pages/RecentChanges'
 import RandomArticle from './pages/RandomArticle'
 import Drafts from './pages/Drafts'
+import Reports from './pages/Reports'
 import Timeline from './pages/Timeline'
 import MapsList from './pages/MapsList'
 import MapView from './pages/MapView'
@@ -53,6 +54,7 @@ export default function App() {
         <Route path="special/recent" element={<RecentChanges />} />
         <Route path="special/random" element={<RandomArticle />} />
         <Route path="special/drafts" element={<ProtectedRoute><Drafts /></ProtectedRoute>} />
+        <Route path="special/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
 
         {/* Linha do tempo, mapas, glossário e sobre */}
         <Route path="timeline" element={<Timeline />} />

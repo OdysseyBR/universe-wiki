@@ -9,6 +9,7 @@ import { articleSnapshot, sameSnapshot } from '../lib/revisions'
 import { useUniverses } from '../lib/universes'
 import { serializeArticle, parseArticleFile } from '../../shared/articlefile'
 import { generateCode, uniqueCode, slugifyCode } from '../../shared/wikilink'
+import { searchWikiArticles } from '../../shared/search'
 import { CategoryIcon } from '../lib/categoryIcons'
 import CategoryModal from '../components/CategoryModal'
 import UniverseSelector from '../components/UniverseSelector'
@@ -322,12 +323,13 @@ export default function ArticleEditor() {
     return allArticles.find(a => a.id !== id && (a.code || '').toLowerCase() === c) || null
   })()
 
-  // Lista filtrada do picker de menções.
-  const mentionList = allArticles.filter(a => {
-    const q = mentionQuery.trim().toLowerCase()
-    if (!q) return true
-    return (a.title || '').toLowerCase().includes(q) || (a.code || '').toLowerCase().includes(q)
-  })
+  // Lista filtrada do picker de menções (mesmo ranking da busca do site).
+  const mentionList = (() => {
+    const q = mentionQuery.trim()
+    if (!q) return allArticles
+    return searchWikiArticles(allArticles, q, { includeDrafts: true, limit: 80 })
+      .results.map(r => r.article)
+  })()
 
   const missingCodeCount = allArticles.filter(a => !a.code).length
 

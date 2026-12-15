@@ -5,6 +5,7 @@ import {
 import { db } from './firebase'
 import { DEFAULT_CATEGORIES, slugifyCategory } from '../../shared/categories'
 import { isPublished } from '../../shared/articles'
+import { searchWikiArticles } from '../../shared/search'
 
 // Reexportados da fonte única (shared/categories.js), que também é usada
 // pelas funções do Vercel em /api para gerar sitemap, llms.txt e o HTML
@@ -123,16 +124,17 @@ export async function getRecentArticles(n = 8, { includeDrafts = false } = {}) {
   return list.slice(0, n)
 }
 
-export async function searchArticles(term, { includeDrafts = false } = {}) {
+// Busca completa (ranking, acentos, prefixo, erro de digitação, filtros, #tag).
+// Devolve { results: [{ article, score, snippet, … }], total, relaxed, suggestion, parsed }.
+export async function searchWiki(term, options = {}) {
   const all = await getAllArticles()
-  const list = includeDrafts ? all : all.filter(isPublished)
-  const t = term.toLowerCase()
-  return list.filter(a =>
-    a.title?.toLowerCase().includes(t) ||
-    a.summary?.toLowerCase().includes(t) ||
-    (a.code || '').toLowerCase().includes(t) ||
-    (a.tags || []).some(tag => tag.toLowerCase().includes(t))
-  )
+  return searchWikiArticles(all, term, options)
+}
+
+// Compatibilidade: lista simples de artigos ordenados por relevância.
+export async function searchArticles(term, options = {}) {
+  const res = await searchWiki(term, options)
+  return res.results.map(r => r.article)
 }
 
 // ─── Histórico de versões (subcoleção articles/{id}/revisions) ───────────────

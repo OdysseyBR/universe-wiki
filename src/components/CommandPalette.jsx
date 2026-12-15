@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Search, FileText, CornerDownLeft, Command } from 'lucide-react'
 import { getPublishedArticles, CATEGORY_LABELS, CATEGORY_ICONS } from '../lib/db'
 import { CategoryIcon } from '../lib/categoryIcons'
+import { searchWikiArticles, normalizeText } from '../../shared/search'
 
 const ACTIONS = [
   { label: 'Página principal', to: '/' },
@@ -37,21 +38,18 @@ export default function CommandPalette({ open, onClose }) {
   }, [open])
 
   const results = useMemo(() => {
-    const term = q.trim().toLowerCase()
+    const term = q.trim()
+    const folded = normalizeText(term)
     const actions = ACTIONS
-      .filter(a => !term || a.label.toLowerCase().includes(term))
+      .filter(a => !folded || normalizeText(a.label).includes(folded))
       .map(a => ({ kind: 'action', key: `action-${a.to}`, ...a }))
 
-    const source = term ? articles : articles.slice(0, 8)
-    const arts = source
-      .filter(a => {
-        if (!term) return true
-        return (a.title || '').toLowerCase().includes(term) ||
-          (a.code || '').toLowerCase().includes(term) ||
-          (a.tags || []).some(t => t.toLowerCase().includes(term))
-      })
-      .slice(0, 30)
-      .map(a => ({ kind: 'article', key: `article-${a.id}`, article: a }))
+    // Mesmo ranking da busca do site (acentos, prefixo, erro de digitação…).
+    const arts = term
+      ? searchWikiArticles(articles, term, { limit: 20 }).results
+          .map(r => ({ kind: 'article', key: `article-${r.article.id}`, article: r.article }))
+      : articles.slice(0, 8)
+          .map(a => ({ kind: 'article', key: `article-${a.id}`, article: a }))
 
     return [...actions, ...arts]
   }, [q, articles])

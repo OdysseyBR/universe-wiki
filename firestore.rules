@@ -25,5 +25,39 @@ service cloud.firestore {
       allow read: if true;
       allow write: if request.auth != null && request.auth.token.email == "dev.lucas.rafael@gmail.com";
     }
+    // Relatos de erros/sugestões (leitores):
+    // - qualquer pessoa pode CRIAR um relato com validação estrita;
+    // - ler, alterar (nota/status) e apagar é só com o admin.
+    // Os limites abaixo espelham shared/reports.js (REPORT_LIMITS).
+    match /reports/{reportId} {
+      allow create: if
+        request.resource.data.keys().hasOnly([
+          'articleId', 'articleTitle', 'articleCode', 'type', 'message',
+          'suggestion', 'contact', 'status', 'createdAt'
+        ]) &&
+        request.resource.data.keys().hasAll([
+          'articleId', 'articleTitle', 'articleCode', 'type', 'message',
+          'suggestion', 'contact', 'status', 'createdAt'
+        ]) &&
+        request.resource.data.articleId is string &&
+        request.resource.data.articleId.size() > 0 &&
+        request.resource.data.articleId.size() <= 128 &&
+        request.resource.data.articleTitle is string &&
+        request.resource.data.articleTitle.size() <= 300 &&
+        request.resource.data.articleCode is string &&
+        request.resource.data.articleCode.size() <= 120 &&
+        request.resource.data.type is string &&
+        request.resource.data.type in ['factual', 'broken-link', 'formatting', 'suggestion', 'other'] &&
+        request.resource.data.message is string &&
+        request.resource.data.message.size() >= 10 &&
+        request.resource.data.message.size() <= 4000 &&
+        request.resource.data.suggestion is string &&
+        request.resource.data.suggestion.size() <= 4000 &&
+        request.resource.data.contact is string &&
+        request.resource.data.contact.size() <= 200 &&
+        request.resource.data.status == 'open' &&
+        request.resource.data.createdAt == request.time;
+      allow read, update, delete: if request.auth != null && request.auth.token.email == "dev.lucas.rafael@gmail.com";
+    }
   }
 }

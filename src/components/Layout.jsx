@@ -3,12 +3,13 @@ import { Outlet, NavLink, useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useTheme } from '../contexts/ThemeContext'
 import { subscribeToCategorias } from '../lib/db'
+import { getReports } from '../lib/reports'
 import { CategoryIcon } from '../lib/categoryIcons'
 import CommandPalette from './CommandPalette'
 import {
   Search, Plus, LogOut, LogIn, Menu, X, User, Settings, Sun, Moon,
   Shuffle, ListTree, Clock, History, Map as MapIcon, BookOpen, Info,
-  FileText, Network,
+  FileText, Network, Flag, Sparkles, MessageSquare,
 } from 'lucide-react'
 
 const navItem = 'flex items-center gap-2 px-2 py-1.5 text-sm text-wiki-link hover:bg-wiki-silver/40 rounded transition-colors'
@@ -21,6 +22,7 @@ export default function Layout() {
   const [searchQuery, setSearchQuery] = useState('')
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [categories, setCategories] = useState([])
+  const [openReports, setOpenReports] = useState(0)
   const searchInputRef = useRef(null)
   const navigate = useNavigate()
 
@@ -28,6 +30,16 @@ export default function Layout() {
     const unsub = subscribeToCategorias(setCategories)
     return () => unsub()
   }, [])
+
+  // Contador de relatos abertos no menu do admin (só o admin pode ler reports).
+  useEffect(() => {
+    let alive = true
+    if (!isAdmin) { setOpenReports(0); return undefined }
+    getReports()
+      .then(list => { if (alive) setOpenReports(list.filter(r => (r.status || 'open') === 'open').length) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [isAdmin])
 
   // Ctrl/Cmd+K abre a palette de comandos em qualquer página.
   useEffect(() => {
@@ -186,6 +198,11 @@ export default function Layout() {
                   </Link>
                 </li>
                 <li>
+                  <Link to="/ask" onClick={() => setSidebarOpen(false)} className={navItem}>
+                    <Sparkles size={13} /> Perguntar à IA
+                  </Link>
+                </li>
+                <li>
                   <Link to="/special/random" onClick={() => setSidebarOpen(false)} className={navItem}>
                     <Shuffle size={13} /> Artigo aleatório
                   </Link>
@@ -276,6 +293,16 @@ export default function Layout() {
                   <li>
                     <Link to="/special/drafts" onClick={() => setSidebarOpen(false)} className={navItem + ' !text-wiki-teal font-medium'}>
                       <FileText size={13} /> Rascunhos
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to="/special/reports" onClick={() => setSidebarOpen(false)} className={navItem + ' !text-wiki-teal font-medium'}>
+                      <Flag size={13} /> Relatos
+                      {openReports > 0 && (
+                        <span className="ml-auto text-[10px] font-semibold bg-wiki-red text-white px-1.5 py-0.5 rounded-full leading-none">
+                          {openReports}
+                        </span>
+                      )}
                     </Link>
                   </li>
                   <li>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Search, X } from 'lucide-react'
+import { searchWikiArticles } from '../../shared/search'
 
 export function articleRefValue(a) {
   return a?.code || a?.title || ''
@@ -40,16 +41,12 @@ export default function ArticlePicker({
   const exclude = useMemo(() => new Set(excludeIds), [excludeIds])
 
   const list = useMemo(() => {
-    const term = q.trim().toLowerCase()
-    return articles
-      .filter(a => {
-        if (exclude.has(a.id)) return false
-        if (!articleRefValue(a)) return false
-        if (!term) return true
-        return (a.title || '').toLowerCase().includes(term) ||
-          (a.code || '').toLowerCase().includes(term)
-      })
-      .slice(0, 80)
+    const term = q.trim()
+    const available = articles.filter(a => !exclude.has(a.id) && articleRefValue(a))
+    if (!term) return available.slice(0, 80)
+    // Mesmo ranking da busca do site (acentos, prefixo, erro de digitação…).
+    return searchWikiArticles(available, term, { includeDrafts: true, limit: 80 })
+      .results.map(r => r.article)
   }, [articles, q, exclude])
 
   function pick(a) {

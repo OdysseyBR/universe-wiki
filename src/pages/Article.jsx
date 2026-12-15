@@ -11,10 +11,11 @@ import { getUniverseLabel, useUniverses } from '../lib/universes'
 import { RichListRenderer } from '../components/RichList'
 import RelationsView from '../components/RelationsView'
 import FamilyTree from '../components/FamilyTree'
-import { Pencil, Trash2, Clock, Music, ChevronRight, Printer, Globe, Link2, Check, History, Users, ArrowRight } from 'lucide-react'
+import { Pencil, Trash2, Clock, Music, ChevronRight, Printer, Globe, Link2, Check, History, Users, ArrowRight, Flag } from 'lucide-react'
 import { formatDistanceToNow, format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Seo from '../components/Seo'
+import ReportModal from '../components/ReportModal'
 
 function buildTOC(html) {
   const parser = new DOMParser()
@@ -137,6 +138,7 @@ export default function Article() {
   const [toc, setToc]               = useState([])
   const [codeCopied, setCodeCopied] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
   const universes = useUniverses()
 
   // Clique no código copia a menção [[código]] pronta pra colar em outro artigo.
@@ -296,6 +298,9 @@ export default function Article() {
           </button>
           <button onClick={() => window.print()} className="flex items-center gap-1 text-wiki-text-muted hover:text-wiki-navy transition-colors">
             <Printer size={11} /> Exportar PDF
+          </button>
+          <button onClick={() => setReportOpen(true)} className="flex items-center gap-1 text-wiki-text-muted hover:text-wiki-teal transition-colors" title="Encontrou um erro ou falta algo? Avise o administrador">
+            <Flag size={11} /> Relatar erro
           </button>
           {isAdmin && (
             <>
@@ -513,11 +518,16 @@ export default function Article() {
 
         {/* Footer */}
         {article.createdAt?.toDate && (
-          <div className="mt-8 pt-4 border-t border-wiki-border text-xs text-wiki-text-muted clear-both">
-            Esta página foi criada em {format(article.createdAt.toDate(), "dd 'de' MMMM 'de' yyyy", { locale: ptBR })}.
+          <div className="mt-8 pt-4 border-t border-wiki-border text-xs text-wiki-text-muted clear-both flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>Esta página foi criada em {format(article.createdAt.toDate(), "dd 'de' MMMM 'de' yyyy", { locale: ptBR })}.</span>
+            <button onClick={() => setReportOpen(true)} className="wiki-link inline-flex items-center gap-1 print:hidden">
+              <Flag size={11} /> Encontrou um erro? Relate aqui
+            </button>
           </div>
         )}
       </div>
+
+      {reportOpen && <ReportModal article={article} onClose={() => setReportOpen(false)} />}
     </div>
   )
 }
