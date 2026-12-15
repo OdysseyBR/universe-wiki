@@ -34,6 +34,23 @@ const fullArticle = {
     },
     { title: 'Sem colunas', columns: [], rows: [] }, // descartada
   ],
+  status: 'draft',
+  timeline: [
+    { year: '1200', era: ' Era Antiga ', title: ' Fundação ', description: ' Cidade fundada. ', code: 'Casa-Norte' },
+    { year: '', title: 'Sem ano' },
+    { year: 'abc', era: 'X', title: 'Ano inválido' },
+    { year: 500, era: '', title: '', description: '' }, // descartado (sem título/descrição)
+  ],
+  relations: [
+    { type: 'ally', code: 'reino-amigo' },
+    { type: 'bogus', code: 'Casa-Norte' }, // type inválido -> affiliation
+    { type: 'enemy', code: '' }, // descartado (sem código)
+  ],
+  family: {
+    parents: ['rei-velho', 'Rei-Velho'], // duplicado depois do slug
+    spouses: ['rainha-x'],
+    children: ['principe-y', 'Princesa-Z'],
+  },
 }
 
 console.log('\n== serializeArticle (export) ==')
@@ -58,6 +75,20 @@ console.log('\n== serializeArticle (export) ==')
   check('celula faltando vira ""', a.richLists[0].rows[1].cells[1] === '')
   check('celula extra cortada', a.richLists[0].rows[2].cells.length === 2)
   check('tabela sem colunas descartada', a.richLists.length === 1)
+  check('status draft exportado', a.status === 'draft', a.status)
+  check('timeline normalizada', a.timeline.length === 3
+    && a.timeline[0].year === 1200 && a.timeline[0].era === 'Era Antiga'
+    && a.timeline[0].title === 'Fundação' && a.timeline[0].description === 'Cidade fundada.'
+    && a.timeline[0].code === 'casa-norte', JSON.stringify(a.timeline))
+  check('timeline sem ano fica null', a.timeline[1].year === null)
+  check('timeline ano invalido fica null', a.timeline[2].year === null)
+  check('timeline sem titulo/descricao descartada', a.timeline.length === 3)
+  check('relations normalizadas', a.relations.length === 2
+    && a.relations[0].type === 'ally' && a.relations[0].code === 'reino-amigo'
+    && a.relations[1].type === 'affiliation' && a.relations[1].code === 'casa-norte', JSON.stringify(a.relations))
+  check('family normalizada (slug + dedupe)', JSON.stringify(a.family) === JSON.stringify({
+    parents: ['rei-velho'], spouses: ['rainha-x'], children: ['principe-y', 'princesa-z'],
+  }), JSON.stringify(a.family))
 
   console.log('\n== roundtrip (export -> import) ==')
   const back = parseArticleFile(JSON.stringify(file))
@@ -69,6 +100,10 @@ console.log('\n== serializeArticle (export) ==')
   check('infobox igual', JSON.stringify(back.article.infobox) === JSON.stringify(a.infobox))
   check('listas iguais', JSON.stringify(back.article.richLists) === JSON.stringify(a.richLists))
   check('content igual', back.article.content === a.content)
+  check('status igual no roundtrip', back.article.status === 'draft')
+  check('timeline igual no roundtrip', JSON.stringify(back.article.timeline) === JSON.stringify(a.timeline))
+  check('relations iguais no roundtrip', JSON.stringify(back.article.relations) === JSON.stringify(a.relations))
+  check('family igual no roundtrip', JSON.stringify(back.article.family) === JSON.stringify(a.family))
 }
 
 console.log('\n== parse: rejeições ==')
@@ -214,6 +249,42 @@ console.log('\n== parse: código da menção ==')
 
   const proprio = mk('thar', { codes: ['outro'] })
   check('code proprio nao conflita', proprio.ok && proprio.warnings.length === 0, proprio.warnings.join('; '))
+}
+
+console.log('\n== parse: status, timeline, relations e family ==')
+{
+  const mk = (article) => parseArticleFile(JSON.stringify({
+    format: ARTICLE_FILE_FORMAT, version: 1, article: { title: 'Novos Campos', ...article },
+  }))
+
+  // Arquivo exportado ANTES dos campos novos continua válido (compatibilidade).
+  const old = mk({})
+  check('arquivo antigo (sem campos novos) importa ok', old.ok, old.errors.join('; '))
+  check('status ausente -> published', old.article.status === 'published')
+  check('timeline ausente -> []', Array.isArray(old.article.timeline) && old.article.timeline.length === 0)
+  check('relations ausentes -> []', Array.isArray(old.article.relations) && old.article.relations.length === 0)
+  check('family ausente -> objeto vazio', JSON.stringify(old.article.family) === JSON.stringify({ parents: [], spouses: [], children: [] }))
+  check('sem avisos para campos ausentes', old.warnings.length === 0, old.warnings.join('; '))
+
+  const otherStatus = mk({ status: 'qualquer' })
+  check('status invalido vira published', otherStatus.ok && otherStatus.article.status === 'published', otherStatus.article.status)
+
+  const badTypes = mk({ timeline: 'x', relations: {}, family: [] })
+  check('tipos errados importam com aviso', badTypes.ok && badTypes.warnings.length === 3, badTypes.warnings.join('; '))
+  check('tipos errados viram campos vazios', badTypes.article.timeline.length === 0
+    && badTypes.article.relations.length === 0
+    && badTypes.article.family.parents.length === 0 && badTypes.article.family.children.length === 0)
+
+  const manyEvents = Array.from({ length: FILE_LIMITS.TIMELINE_EVENTS + 5 }, (_, i) => ({ year: i, title: `Ev ${i}` }))
+  const manyRelations = Array.from({ length: FILE_LIMITS.RELATIONS + 5 }, (_, i) => ({ type: 'ally', code: `artigo-${i}` }))
+  const manyKids = Array.from({ length: FILE_LIMITS.FAMILY_MEMBERS + 5 }, (_, i) => `filho-${i}`)
+  const big = mk({ timeline: manyEvents, relations: manyRelations, family: { spouses: manyKids } })
+  check('importa ok nos limites', big.ok, big.errors.join('; '))
+  check(`timeline cortada em ${FILE_LIMITS.TIMELINE_EVENTS}`, big.article.timeline.length === FILE_LIMITS.TIMELINE_EVENTS)
+  check(`relations cortadas em ${FILE_LIMITS.RELATIONS}`, big.article.relations.length === FILE_LIMITS.RELATIONS)
+  check(`familia cortada em ${FILE_LIMITS.FAMILY_MEMBERS}`, big.article.family.spouses.length === FILE_LIMITS.FAMILY_MEMBERS)
+  check('avisos de corte de timeline/relations', big.warnings.length === 2, big.warnings.join('; '))
+  check('ano negativo preservado', mk({ timeline: [{ year: -300, title: 'Antes da era comum' }] }).article.timeline[0].year === -300)
 }
 
 console.log(failures === 0 ? '\nTODOS OS TESTES PASSARAM\n' : `\n${failures} FALHA(S)\n`)

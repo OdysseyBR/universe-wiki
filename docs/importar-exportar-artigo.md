@@ -8,7 +8,8 @@
 ## Resumo em 30 segundos
 
 1. **Exportar**: abra um artigo no editor → clique em **Exportar** → baixa um
-   arquivo `.json` com tudo (textos, infobox, tabelas) — **menos imagens e áudio**.
+   arquivo `.json` com tudo (textos, infobox, tabelas, estado, linha do tempo,
+   relações e família) — **menos imagens e áudio**.
 2. **Criar**: edite esse arquivo (ou escreva um do zero) num editor de texto.
 3. **Importar**: no editor da wiki, clique em **Importar** → escolha o arquivo →
    confira o resultado → envie as imagens/áudio que faltarem → **Salvar**.
@@ -27,6 +28,10 @@ são enviados normalmente pelos campos do editor depois da importação.
 | Conteúdo completo (negrito, títulos, listas, `[[códigos]]`) | `<img>` coladas no conteúdo |
 | Linhas da infobox (rótulo + valor + tipo) | Células de coluna de imagem (ficam vazias) |
 | Tabelas: título, **colunas** (nome + tipo) e **linhas** (células) | |
+| Estado da página (`status`: publicado ou rascunho) | |
+| Linha do tempo (`timeline`: ano, era, título, descrição, código) | |
+| Relações (`relations`: tipo + código do outro artigo) | |
+| Família (`family`: códigos de pais, cônjuges e filhos) | |
 
 > **Por que?** As imagens ficam no Cloudinary, que é de cada wiki — uma URL de
 > uma wiki não funciona em outra. A *estrutura* viaja (as colunas são
@@ -89,10 +94,46 @@ IA (chat) — basta seguir o formato.
           { "cells": ["Beltrano", "140–175", ""] }
         ]
       }
-    ]
+    ],
+
+    "status": "published",
+
+    "timeline": [
+      {
+        "year": -1200,
+        "era": "Era Antiga",
+        "title": "Fundação do reino",
+        "description": "Texto opcional explicando o evento.",
+        "code": "montanha-gath"
+      },
+      {
+        "year": 512,
+        "era": "Segunda Era",
+        "title": "Grande batalha",
+        "description": "",
+        "code": ""
+      }
+    ],
+
+    "relations": [
+      { "type": "ally", "code": "reino-vizinho" },
+      { "type": "enemy", "code": "imperio-sombrio" },
+      { "type": "affiliation", "code": "ordem-dos-cavaleiros" },
+      { "type": "family", "code": "casa-norte" }
+    ],
+
+    "family": {
+      "parents": ["rei-velho"],
+      "spouses": ["rainha-exemplo"],
+      "children": ["principe-exemplo", "princesa-exemplo"]
+    }
   }
 }
 ```
+
+> Todos os campos novos são **opcionais**: um arquivo exportado antes deles
+> existirem (ou escrito à mão sem esses campos) continua importando normalmente
+> — o artigo entra como `published`, com linha do tempo, relações e família vazias.
 
 ### Campo a campo
 
@@ -114,6 +155,16 @@ IA (chat) — basta seguir o formato.
 | `article.richLists` | — | Lista de tabelas (até **10**) |
 | `richLists[].columns` | ✅ por tabela | Até **10** colunas; `type` é `"text"` ou `"image"` |
 | `richLists[].rows` | — | Até **50** linhas; `cells` é uma lista de textos **na ordem das colunas** |
+| `article.status` | — | `"published"` (padrão) ou `"draft"`. Rascunho só é visível para o admin — não aparece em listas, busca, linha do tempo, sitemap nem `llms.txt`. Ausente ou inválido = `"published"` |
+| `article.timeline` | — | Lista de eventos históricos (até **200**). Eventos sem `title` nem `description` são descartados |
+| `timeline[].year` | — | Número do ano (negativo = antes da era comum; `null` ou `""` = sem ano, aparece no final da linha do tempo). Texto não numérico vira `null` |
+| `timeline[].era` / `title` / `description` | — | Textos livres; `title` e `description` não podem ser ambos vazios |
+| `timeline[].code` | — | Código de um artigo relacionado (slug). Se não existir, o evento aparece sem link |
+| `article.relations` | — | Lista de relações com outros artigos (até **60**): `{ "type", "code" }`. Itens sem `code` são descartados |
+| `relations[].type` | — | `"ally"` (aliado), `"enemy"` (inimigo), `"affiliation"` (afiliação — padrão) ou `"family"` (família). Tipo inválido vira `"affiliation"` |
+| `relations[].code` | ✅ por item | Código do outro artigo (slug). Pode apontar para artigo que ainda não existe — o vínculo é exibido sem link |
+| `article.family` | — | `{ "parents": [...], "spouses": [...], "children": [...] }` com códigos (slugs) de outros artigos |
+| `family.parents` / `spouses` / `children` | — | Até **60** códigos por lista; duplicados e maiúsculas são normalizados para slug |
 
 ### Limites (aplicados na importação)
 
@@ -125,6 +176,9 @@ IA (chat) — basta seguir o formato.
 | Linhas por tabela | 50 |
 | Tags | 30 |
 | Tamanho do conteúdo | 400.000 caracteres |
+| Eventos na linha do tempo | 200 |
+| Relações | 60 |
+| Membros por lista de família | 60 |
 
 Passou do limite? A wiki **corta no máximo permitido** e avisa — nada é
 silenciosamente perdido sem você saber.
@@ -141,7 +195,8 @@ silenciosamente perdido sem você saber.
    categoria trocada) e um pedido de confirmação — clique **OK** para continuar
    ou **Cancelar** para abortar.
 6. O formulário é **preenchido**: título, resumo, categoria, universo, tags,
-   infobox, tabelas e conteúdo.
+   infobox, tabelas, conteúdo, estado (publicado/rascunho), linha do tempo,
+   relações e família.
 7. **Revise**, envie as imagens/áudio que faltarem pelos campos normais e clique
    **Salvar**.
 
@@ -182,6 +237,11 @@ A importação **só preenche o editor**. O artigo só vai ao ar quando você cl
 | `O código "X" foi normalizado para "y"` | Código com maiúsculas/espaços → ajustado pro formato de slug |
 | `O código "X" já é usado por outro artigo — troque antes de salvar` | Conflito de menção: troque o código no editor (ou deixe o salvar sugerir um livre) |
 | `Tabela "X" sem colunas foi ignorada` | Tabela malformada |
+| `O campo "timeline" não era uma lista — foi ignorado` | `timeline` veio com tipo errado (texto, objeto…) → linha do tempo vazia |
+| `Linha do tempo com X eventos — apenas os 200 primeiros...` | Limite de eventos aplicado |
+| `O campo "relations" não era uma lista — foi ignorado` | `relations` veio com tipo errado → relações vazias |
+| `Relações com X itens — apenas as 60 primeiras...` | Limite de relações aplicado |
+| `O campo "family" não era um objeto — foi ignorado` | `family` veio como lista/texto → família vazia |
 
 ---
 
@@ -226,6 +286,22 @@ Sim. Ao importar, o código vai para o campo do editor. Se ele já pertencer a
 outro artigo da wiki, a importação avisa e o botão **Salvar** oferece
 automaticamente um código livre (`reino-de-teste-2`, `reino-de-teste-3`…). No
 modo editar, o código do próprio artigo nunca conta como conflito.
+
+**Consigo criar rascunho, linha do tempo, relações e família pelo arquivo?**
+Sim. Use `"status": "draft"` para rascunho, `timeline` para os eventos
+históricos, `relations` para aliados/inimigos/afiliações/família e `family`
+para pais, cônjuges e filhos. Tudo isso aparece no editor ao importar e só vai
+ao ar (ou fica como rascunho) quando você clicar **Salvar**. A linha do tempo
+global (`/timeline`) reúne os eventos de todos os artigos **publicados**.
+
+**Arquivos antigos, sem esses campos novos, ainda funcionam?**
+Sim — a versão do formato continua `1`. Campos ausentes entram com os padrões:
+`status: "published"`, `timeline: []`, `relations: []` e
+`family: { parents: [], spouses: [], children: [] }`.
+
+**E os mapas?**
+Mapas não fazem parte do arquivo de artigo — são criados em **Gerir mapas**
+(`/manage-maps`), com imagem e marcadores.
 
 ---
 
