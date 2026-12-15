@@ -9,7 +9,7 @@ import CommandPalette from './CommandPalette'
 import {
   Search, Plus, LogOut, LogIn, Menu, X, User, Settings, Sun, Moon,
   Shuffle, ListTree, Clock, History, Map as MapIcon, BookOpen, Info,
-  FileText, Network, Flag, Sparkles, MessageSquare,
+  FileText, Network, Flag, Sparkles,
 } from 'lucide-react'
 
 const navItem = 'flex items-center gap-2 px-2 py-1.5 text-sm text-wiki-link hover:bg-wiki-silver/40 rounded transition-colors'

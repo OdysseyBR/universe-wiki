@@ -199,6 +199,14 @@
   .command-item { @apply flex items-center gap-2 px-3 py-2 text-sm cursor-pointer; }
   .command-item-active { @apply bg-wiki-navy/10 text-wiki-navy; }
 
+  /* ── Respostas do assistente de IA ──────────────────── */
+  .ask-answer { @apply break-words; }
+  .ask-answer h3 { @apply text-base font-bold text-wiki-charcoal mb-2 mt-4 first:mt-0 pb-1 border-b border-wiki-border; }
+  .ask-answer h4 { @apply text-sm font-bold text-wiki-charcoal mb-1.5 mt-3; }
+  .ask-answer p:last-child { @apply mb-0; }
+  .ask-answer ul:last-child, .ask-answer ol:last-child { @apply mb-0; }
+  .ask-answer blockquote { @apply my-2 py-1.5; }
+
   /* ── Marcadores de mapa ─────────────────────────────── */
   .map-marker {
     @apply absolute -translate-x-1/2 -translate-y-full rounded-full border-2 border-white shadow-md flex items-center justify-center transition-transform;

@@ -8,6 +8,7 @@ import { searchWikiArticles, normalizeText } from '../../shared/search'
 const ACTIONS = [
   { label: 'Página principal', to: '/' },
   { label: 'Buscar no wiki', to: '/search' },
+  { label: 'Perguntar à IA', to: '/ask' },
   { label: 'Artigo aleatório', to: '/special/random' },
   { label: 'Todas as páginas', to: '/special/all' },
   { label: 'Mudanças recentes', to: '/special/recent' },

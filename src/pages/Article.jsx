@@ -11,7 +11,7 @@ import { getUniverseLabel, useUniverses } from '../lib/universes'
 import { RichListRenderer } from '../components/RichList'
 import RelationsView from '../components/RelationsView'
 import FamilyTree from '../components/FamilyTree'
-import { Pencil, Trash2, Clock, Music, ChevronRight, Printer, Globe, Link2, Check, History, Users, ArrowRight, Flag } from 'lucide-react'
+import { Pencil, Trash2, Clock, Music, ChevronRight, Printer, Globe, Link2, Check, History, Users, ArrowRight, Flag, Sparkles } from 'lucide-react'
 import { formatDistanceToNow, format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Seo from '../components/Seo'
@@ -299,6 +299,9 @@ export default function Article() {
           <button onClick={() => window.print()} className="flex items-center gap-1 text-wiki-text-muted hover:text-wiki-navy transition-colors">
             <Printer size={11} /> Exportar PDF
           </button>
+          <Link to={`/ask?article=${encodeURIComponent(article.code || article.id)}`} className="flex items-center gap-1 text-wiki-teal hover:underline" title="Perguntar à IA sobre este artigo">
+            <Sparkles size={11} /> Perguntar à IA
+          </Link>
           <button onClick={() => setReportOpen(true)} className="flex items-center gap-1 text-wiki-text-muted hover:text-wiki-teal transition-colors" title="Encontrou um erro ou falta algo? Avise o administrador">
             <Flag size={11} /> Relatar erro
           </button>

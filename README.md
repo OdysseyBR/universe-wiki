@@ -4,7 +4,7 @@ Enciclopédia colaborativa do universo Vaha. SPA em React construída com Vite,
 estilo Wikipédia, com artigos por categoria e múltiplos universos.
 
 - **Domínio:** https://vahawiki.xyz
-- **Deploy:** Vercel (site estático — não há backend próprio)
+- **Deploy:** Vercel (SPA + funções em `/api` para SEO e assistente de IA)
 
 ## Stack
 
@@ -13,6 +13,8 @@ estilo Wikipédia, com artigos por categoria e múltiplos universos.
 - **Banco de dados:** Firebase Firestore (acesso direto do client)
 - **Autenticação:** Firebase Auth — login exclusivo via **Google**
 - **Imagens:** Cloudinary (upload unsigned)
+- **IA:** Groq (`openai/gpt-oss-120b`) com reserva automática no Cerebras — só no servidor
+- **App mobile:** Expo / React Native em `mobile/` (em construção — Fase 5)
 
 ## Rodando localmente
 
@@ -47,20 +49,58 @@ estilo Wikipédia, com artigos por categoria e múltiplos universos.
 ## Build e deploy
 
 O build é gerado com `npm run build` (saída em `dist/`). A **Vercel** detecta o
-projeto Vite e faz o deploy automaticamente a cada push. Como todo o acesso a
-dados e autenticação acontece no browser via Firebase, não há funções de API —
-o `vercel.json` apenas redireciona todas as rotas para o `index.html` (SPA).
+projeto Vite e faz o deploy automaticamente a cada push. O `vercel.json` reescreve
+`/api/*` para as funções (`api/ask.js`, `api/page.js`, `api/sitemap.js`,
+`api/llms.js`) e as demais rotas para o `index.html` (SPA).
+
+### Variáveis de ambiente da IA (Vercel)
+
+Além das chaves `VITE_*` do Firebase/Cloudinary, configure no painel da Vercel
+(Environment Variables) e faça **Redeploy**:
+
+- `GROQ_API_KEY` — obrigatória para o assistente “Perguntar à Vaha” (plano gratuito
+  em https://console.groq.com/keys). **Nunca** use prefixo `VITE_`.
+- `CEREBRAS_API_KEY` — opcional, reserva automática se o Groq estourar o limite.
+- `GROQ_MODEL` / `CEREBRAS_MODEL` — opcionais (padrão `openai/gpt-oss-120b` / `gpt-oss-120b`).
+
+Sem `GROQ_API_KEY`, o site funciona normalmente e apenas o assistente avisa que
+ainda não está configurado. Passo a passo completo em `docs/assistente-ia.md`.
 
 ## Permissões
 
-- **Leitura** de artigos e categorias: liberada para todos.
+- **Leitura** de artigos, categorias, universos e mapas: liberada para todos.
 - **Escrita** (criar/editar/deletar artigos e categorias): restrita ao e-mail
   definido em `VITE_ADMIN_EMAIL`, controlada pelas regras do Firestore
   (`firestore.rules`).
+- **Relatos de erros/sugestões** (`reports`): qualquer leitor pode **criar** um relato
+  validado (campos/tamanhos/tipo/`status: 'open'`/`createdAt` do servidor); ler,
+  moderar e excluir é só do admin. Veja `docs/relatos-de-erros.md`.
 
 > **Atenção:** o `firestore.rules` atual ainda referencia um e-mail fixo.
 > Ao publicar, garanta que a regra de escrita usa o mesmo e-mail do
-> `VITE_ADMIN_EMAIL`, ou o admin não conseguirá salvar alterações.
+> `VITE_ADMIN_EMAIL`, ou o admin não conseguirá salvar alterações. As regras são
+> publicadas **manualmente** no Firebase Console (Firestore → Rules).
+
+## Testes
+
+```bash
+node scripts/test-search.mjs          # busca (shared/search.js)
+node scripts/test-reports.mjs         # relatos de erros (shared/reports.js + regras)
+node scripts/test-ask.mjs             # assistente de IA (partes puras)
+node scripts/test-ask.mjs --live      # + chamada real ao handler (usa .env.local)
+node scripts/test-articlefile.mjs     # importar/exportar artigo
+```
+
+## Funcionalidades recentes
+
+- **Busca melhorada** (`/search`) — acentos, prefixo, `#tag`, `"frase exata"`, tolerância a
+  erros de digitação, sugestão “você quis dizer”, filtros de categoria/universo, trechos
+  destacados. Detalhes em `docs/busca.md`.
+- **Relatar erro / sugerir edição** — botão em cada artigo + fila de moderação do admin em
+  `/special/reports`. Detalhes em `docs/relatos-de-erros.md`.
+- **Perguntar à Vaha** (`/ask`) — assistente de IA em streaming, respostas baseadas só em
+  artigos publicados, fontes citadas e clicáveis. Detalhes em `docs/assistente-ia.md`.
+- **Importar/exportar artigo** — `docs/importar-exportar-artigo.md`.
 
 ## Estrutura
 
@@ -68,8 +108,14 @@ o `vercel.json` apenas redireciona todas as rotas para o `index.html` (SPA).
 src/
   components/   Layout, modais e editores reutilizáveis
   contexts/     AuthContext (estado de login Google)
-  lib/          firebase, db (Firestore), categoryIcons, cloudinary, universes, wikilink
-  pages/        Home, Category, Article, ArticleEditor, Search, Login, ManageCategories
+  lib/          firebase, db (Firestore), reports, diff, categoryIcons, cloudinary, wikilink
+  pages/        Home, Category, Article, ArticleEditor, Search, Ask, Reports, Login, ...
+shared/         módulos PUROS compartilhados (site, API e mobile):
+                search, reports, ask, aimarkdown, articlefile, wikilink, categories, ...
+server/         helpers de servidor usados pelas funções /api (ai, askCore)
+api/            funções Vercel: ask.js (IA), page.js, sitemap.js, llms.js
+scripts/        testes em Node (test-search, test-reports, test-ask, test-articlefile)
+docs/           documentação das funcionalidades
 public/         logo.svg (branca) e logo-black.svg (preta)
 marca/          arquivos de marca originais (SVG)
 ```

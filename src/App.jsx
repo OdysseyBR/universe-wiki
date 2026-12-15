@@ -6,6 +6,7 @@ import Article from './pages/Article'
 import ArticleEditor from './pages/ArticleEditor'
 import ArticleHistory from './pages/ArticleHistory'
 import Search from './pages/Search'
+import Ask from './pages/Ask'
 import Login from './pages/Login'
 import ManageCategories from './pages/ManageCategories'
 import ManageUniverses from './pages/ManageUniverses'
@@ -43,6 +44,7 @@ export default function App() {
         <Route path="article/:id" element={<Article />} />
         <Route path="article/:id/history" element={<ProtectedRoute><ArticleHistory /></ProtectedRoute>} />
         <Route path="search" element={<Search />} />
+        <Route path="ask" element={<Ask />} />
         <Route path="new" element={<ProtectedRoute><ArticleEditor /></ProtectedRoute>} />
         <Route path="edit/:id" element={<ProtectedRoute><ArticleEditor /></ProtectedRoute>} />
 
