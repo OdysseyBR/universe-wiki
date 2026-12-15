@@ -4,24 +4,7 @@ import { ChevronRight, BookOpen, Search } from 'lucide-react'
 import { getPublishedArticles, CATEGORY_LABELS, CATEGORY_ICONS } from '../lib/db'
 import { CategoryIcon } from '../lib/categoryIcons'
 import Seo from '../components/Seo'
-
-const WIKI_TERMS = [
-  { term: 'Artigo', def: 'Página da wiki sobre um personagem, lugar, evento, conceito etc.' },
-  { term: 'Backlink (Mencionado em)', def: 'Lista de outros artigos que citam este artigo com uma menção [[código]].' },
-  { term: 'Código de menção', def: 'Identificador curto e único de um artigo, usado dentro de [[código]] para criar links entre páginas.' },
-  { term: 'Infobox', def: 'Tabela lateral com os dados resumidos do artigo (ex.: nascimento, capital, governo).' },
-  { term: 'Linha do tempo', def: 'Sequência cronológica de eventos; pode existir dentro de cada artigo e reunida na página Linha do tempo.' },
-  { term: 'Mapa', def: 'Imagem de um território com marcadores clicáveis que apontam para artigos.' },
-  { term: 'Rascunho', def: 'Artigo ainda não publicado, visível apenas para administradores.' },
-  { term: 'Relação', def: 'Vínculo declarado entre dois artigos: aliado, inimigo, afiliação ou família.' },
-  { term: 'Universo', def: 'Agrupamento temático ao qual um artigo pertence.' },
-]
-
-function firstLetter(title) {
-  const s = String(title || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
-  const c = s[0]
-  return c >= 'A' && c <= 'Z' ? c : '#'
-}
+import { groupGlossaryEntries, filterWikiTerms } from '../../shared/glossary'
 
 export default function Glossary() {
   const [articles, setArticles] = useState([])
@@ -46,25 +29,10 @@ export default function Glossary() {
       .sort((a, b) => (a.title || '').localeCompare(b.title || '', 'pt-BR'))
   }, [articles, q])
 
-  const groups = useMemo(() => {
-    const map = new Map()
-    for (const a of entries) {
-      const letter = firstLetter(a.title)
-      if (!map.has(letter)) map.set(letter, [])
-      map.get(letter).push(a)
-    }
-    return [...map.entries()].sort((a, b) => {
-      if (a[0] === '#') return 1
-      if (b[0] === '#') return -1
-      return a[0].localeCompare(b[0])
-    })
-  }, [entries])
+  const groups = useMemo(() => groupGlossaryEntries(entries), [entries])
 
   const letters = useMemo(() => groups.map(g => g[0]), [groups])
-  const wikiTerms = useMemo(() => {
-    const term = q.trim().toLowerCase()
-    return WIKI_TERMS.filter(t => !term || t.term.toLowerCase().includes(term) || t.def.toLowerCase().includes(term))
-  }, [q])
+  const wikiTerms = useMemo(() => filterWikiTerms(q), [q])
 
   return (
     <div className="animate-fade-in">

@@ -1,0 +1,30 @@
+# Dependências
+node_modules/
+
+# Expo / build
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Projetos nativos gerados por `expo prebuild` (regenere com o comando)
+android/
+ios/
+
+# Credenciais de publicação (nunca commitar)
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+google-services.json
+PlayStoreServiceAccount.json
+
+# Ambiente local (use .env.example como modelo)
+.env*.local
+.env
+
+# Sistema
+.DS_Store
+*.log

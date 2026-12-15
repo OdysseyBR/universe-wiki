@@ -1,15 +1,13 @@
 import { useEffect, useState } from 'react'
 import { X, Flag, Loader, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { createReport } from '../lib/reports'
-import { REPORT_TYPES, REPORT_LIMITS, validateReportInput } from '../../shared/reports'
+import { REPORT_TYPES, REPORT_LIMITS, validateReportInput, reportCooldownRemaining } from '../../shared/reports'
 
 const COOLDOWN_KEY = 'vaha_report_cooldown'
-const COOLDOWN_MS = 60_000 // 1 minuto entre relatos enviados deste navegador
 
 function readCooldownRemaining() {
   try {
-    const last = Number(localStorage.getItem(COOLDOWN_KEY) || 0)
-    return Math.max(0, COOLDOWN_MS - (Date.now() - last))
+    return reportCooldownRemaining(localStorage.getItem(COOLDOWN_KEY), Date.now())
   } catch { return 0 }
 }
 

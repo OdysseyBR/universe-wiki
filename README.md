@@ -14,7 +14,9 @@ estilo Wikipédia, com artigos por categoria e múltiplos universos.
 - **Autenticação:** Firebase Auth — login exclusivo via **Google**
 - **Imagens:** Cloudinary (upload unsigned)
 - **IA:** Groq (`openai/gpt-oss-120b`) com reserva automática no Cerebras — só no servidor
-- **App mobile:** Expo / React Native em `mobile/` (em construção — Fase 5)
+- **App mobile:** Expo SDK 58 / React Native 0.88 / Expo Router em `mobile/` — app nativo com interface
+  própria de celular (não é WebView), lendo o mesmo Firestore via REST e compartilhando os módulos puros de
+  `shared/`; detalhes em `docs/app-mobile.md` e `mobile/README.md`
 
 ## Rodando localmente
 
@@ -91,7 +93,25 @@ node scripts/test-ask.mjs --live      # + chamada real ao handler (usa .env.loca
 node scripts/test-assist.mjs          # IA de edição do admin (partes puras + auth)
 node scripts/test-assist.mjs --live   # + tarefa real no provedor (usa .env.local)
 node scripts/test-articlefile.mjs     # importar/exportar artigo
+node scripts/test-mobile.mjs          # app mobile: shared/contentblocks, time, glossary + integridade de mobile/
 ```
+
+## App mobile (Expo)
+
+O app nativo fica em `mobile/` (projeto separado, com o próprio `package.json`) e compartilha apenas os
+módulos puros de `shared/`:
+
+```bash
+cd mobile
+npm install
+npm start            # Expo Go / emulador; padrões já apontam para https://www.vahawiki.xyz
+eas build -p android --profile preview      # APK de teste (EAS)
+eas build -p android --profile production   # AAB para a Play Store
+```
+
+Documentação completa: `docs/app-mobile.md` (arquitetura, telas, segurança, testes) e `mobile/README.md`
+(configuração, build, publicação e checklist da loja). O app lê o Firestore via REST público, envia relatos
+com `createdAt` do servidor e chama `/api/ask` para o assistente — nenhuma chave secreta vai para o celular.
 
 ## Funcionalidades recentes
 
@@ -107,6 +127,12 @@ node scripts/test-articlefile.mjs     # importar/exportar artigo
   tudo com preview + Aceitar/Descartar, validado por token do Firebase + e-mail admin, e a
   IA nunca salva sozinha. Detalhes em `docs/ia-edicao-admin.md`.
 - **Importar/exportar artigo** — `docs/importar-exportar-artigo.md`.
+- **App nativo para celular (Expo / React Native)** — `mobile/`: abas Início/Buscar/Perguntar/Mais, artigo com
+  infobox/índice/relações/família/linha do tempo/backlinks, mapas com marcadores, linha do tempo global,
+  glossário, todas as páginas, mudanças recentes, artigo aleatório, relato de erro/sugestão (honeypot +
+  cooldown + `createdAt` do servidor via REST), assistente em streaming e cache offline. Interface 100%
+  nativa (sem WebView), renderizando o HTML da wiki por `shared/contentblocks.js`. Detalhes em
+  `docs/app-mobile.md` e passos de build/publicação em `mobile/README.md`.
 
 ## Estrutura
 
@@ -117,11 +143,13 @@ src/
   lib/          firebase, db (Firestore), reports, diff, categoryIcons, cloudinary, wikilink
   pages/        Home, Category, Article, ArticleEditor, Search, Ask, Reports, Login, ...
 shared/         módulos PUROS compartilhados (site, API e mobile):
-                search, reports, ask, aimarkdown, assist, articlefile, wikilink, ...
+                search, reports, ask, aimarkdown, assist, articlefile, wikilink,
+                contentblocks, articleutils, time, glossary, articles, categories, ...
 server/         helpers de servidor usados pelas funções /api (ai, askCore, assistCore)
 api/            funções Vercel: ask.js (IA do leitor), assist.js (IA de edição admin),
                 page.js, sitemap.js, llms.js
-scripts/        testes em Node (test-search, test-reports, test-ask, test-assist, ...)
+mobile/         app nativo Expo/React Native (interface própria de celular; Metro observa ../shared)
+scripts/        testes em Node (test-search, test-reports, test-ask, test-assist, test-mobile, ...)
 docs/           documentação das funcionalidades
 public/         logo.svg (branca) e logo-black.svg (preta)
 marca/          arquivos de marca originais (SVG)

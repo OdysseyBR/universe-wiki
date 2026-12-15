@@ -34,6 +34,17 @@ export const REPORT_LIMITS = {
   adminNoteMax: 4000,
 }
 
+// Intervalo mínimo entre dois relatos enviados do mesmo aparelho/navegador.
+export const REPORT_COOLDOWN_MS = 60_000
+
+// Quanto ainda falta (ms) para poder enviar outro relato; 0 = liberado.
+export function reportCooldownRemaining(lastSentAt, now = Date.now()) {
+  const last = Number(lastSentAt) || 0
+  const nowMs = Number(now) || 0
+  if (!last || last > nowMs) return 0
+  return Math.max(0, REPORT_COOLDOWN_MS - (nowMs - last))
+}
+
 export function reportTypeLabel(type) {
   return REPORT_TYPES.find(t => t.id === type)?.label || 'Outro'
 }
