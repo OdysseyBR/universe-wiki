@@ -6,6 +6,16 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#284B63" />
+    <script>
+      // Aplica o tema salvo antes da primeira pintura para evitar piscar claro→escuro.
+      (function () {
+        try {
+          var t = localStorage.getItem('vaha-theme');
+          var dark = t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) { document.documentElement.classList.add('dark'); document.documentElement.style.colorScheme = 'dark'; }
+        } catch (e) {}
+      })();
+    </script>
     <meta name="google-site-verification" content="ppt6LbvQatHnoSds5h9j_dgfE5njTFfF53zr2yTYUzs" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

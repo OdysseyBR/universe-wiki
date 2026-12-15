@@ -3,6 +3,8 @@
 // A leitura é pública — as regras do Firestore liberam `read: if true`.
 // A API key abaixo é a chave PÚBLICA do app web (a mesma que vai no bundle).
 
+import { isPublished } from './articles.js'
+
 const API_KEY   = process.env.VITE_FIREBASE_API_KEY   || 'AIzaSyCE6fEmladFgPXAT2gWvMSQWF0obyRks_Y'
 const PROJECT_ID = process.env.VITE_FIREBASE_PROJECT_ID || 'universe-wiki'
 
@@ -91,6 +93,21 @@ export async function cached(key, ttlMs, fn) {
 
 export const getArticles = (ttlMs = 60_000) =>
   cached('articles', ttlMs, () => listDocuments('articles'))
+
+// Só artigos publicados — rascunhos nunca entram em sitemap, llms.txt, home
+// pré-renderizada, páginas de categoria ou HTML para crawlers.
+export const getPublishedArticles = async (ttlMs = 60_000) =>
+  (await getArticles(ttlMs)).filter(isPublished)
+
+export const getMaps = (ttlMs = 60_000) =>
+  cached('maps', ttlMs, async () => {
+    try {
+      return await listDocuments('maps')
+    } catch (err) {
+      console.warn('[firestore] mapas indisponíveis:', err.message)
+      return []
+    }
+  })
 
 // Categorias e universos são leituras secundárias (rótulo/badge): se forem
 // negadas (ex: coleção `universes` ainda sem regra publicada), seguimos com o

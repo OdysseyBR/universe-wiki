@@ -4,6 +4,7 @@ import {
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { DEFAULT_CATEGORIES, slugifyCategory } from '../../shared/categories'
+import { isPublished } from '../../shared/articles'
 
 // Reexportados da fonte única (shared/categories.js), que também é usada
 // pelas funções do Vercel em /api para gerar sitemap, llms.txt e o HTML
@@ -98,7 +99,8 @@ export async function getArticlesByCategory(category) {
     orderBy('title')
   )
   const snap = await getDocs(q)
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+  // Rascunhos não aparecem nas listas públicas (o admin os vê em Rascunhos).
+  return snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(isPublished)
 }
 
 export async function getAllArticles() {
@@ -107,21 +109,54 @@ export async function getAllArticles() {
   return snap.docs.map(d => ({ id: d.id, ...d.data() }))
 }
 
-export async function getRecentArticles(n = 8) {
-  const q = query(collection(db, 'articles'), orderBy('updatedAt', 'desc'), limit(n))
-  const snap = await getDocs(q)
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+// Só os artigos publicados — rascunhos ficam visíveis apenas para o admin
+// (editor, histórico e a página de rascunhos).
+export async function getPublishedArticles() {
+  return (await getAllArticles()).filter(isPublished)
 }
 
-export async function searchArticles(term) {
+export async function getRecentArticles(n = 8, { includeDrafts = false } = {}) {
+  // Busca todos para filtrar rascunhos ANTES de cortar em `n` — senão vários
+  // rascunhos recentes diminuiriam a lista de publicados.
   const all = await getAllArticles()
+  const list = includeDrafts ? all : all.filter(isPublished)
+  return list.slice(0, n)
+}
+
+export async function searchArticles(term, { includeDrafts = false } = {}) {
+  const all = await getAllArticles()
+  const list = includeDrafts ? all : all.filter(isPublished)
   const t = term.toLowerCase()
-  return all.filter(a =>
+  return list.filter(a =>
     a.title?.toLowerCase().includes(t) ||
     a.summary?.toLowerCase().includes(t) ||
     (a.code || '').toLowerCase().includes(t) ||
     (a.tags || []).some(tag => tag.toLowerCase().includes(t))
   )
+}
+
+// ─── Histórico de versões (subcoleção articles/{id}/revisions) ───────────────
+
+export async function createRevision(articleId, snapshot, savedBy = '') {
+  return addDoc(collection(db, 'articles', articleId, 'revisions'), {
+    ...snapshot,
+    savedAt: serverTimestamp(),
+    savedBy,
+  })
+}
+
+export async function getRevisions(articleId) {
+  const q = query(
+    collection(db, 'articles', articleId, 'revisions'),
+    orderBy('savedAt', 'desc')
+  )
+  const snap = await getDocs(q)
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+}
+
+export async function getRevision(articleId, revisionId) {
+  const snap = await getDoc(doc(db, 'articles', articleId, 'revisions', revisionId))
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null
 }
 
 export async function getArticleByTitle(title) {

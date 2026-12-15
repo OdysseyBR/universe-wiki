@@ -5,16 +5,77 @@
 @layer base {
   * { box-sizing: border-box; }
 
+  /* ── Paleta (tema claro) ─────────────────────────────── */
+  :root {
+    --wiki-charcoal: 53 53 53;
+    --wiki-navy: 40 75 99;
+    --wiki-teal: 60 110 113;
+    --wiki-red: 208 43 28;
+    --wiki-gold: 212 182 14;
+    --wiki-silver: 217 217 217;
+    --wiki-white: 255 255 255;
+    --wiki-surface: 255 255 255;
+
+    --wiki-navy-light: 58 106 138;
+    --wiki-navy-dark: 26 51 71;
+    --wiki-teal-light: 77 138 141;
+    --wiki-teal-dark: 42 79 81;
+
+    --wiki-bg-main: 248 249 250;
+    --wiki-bg-sidebar: 243 244 246;
+    --wiki-bg-infobox: 234 241 248;
+    --wiki-border: 200 204 209;
+    --wiki-border-dark: 162 169 177;
+    --wiki-text: 32 33 34;
+    --wiki-text-muted: 84 89 93;
+    --wiki-link: 40 75 99;
+    --wiki-link-hover: 60 110 113;
+    --wiki-link-new: 208 43 28;
+  }
+
+  /* ── Paleta (tema escuro) ────────────────────────────── */
+  .dark {
+    --wiki-charcoal: 232 234 237;
+    --wiki-navy: 44 78 103;
+    --wiki-teal: 102 170 173;
+    --wiki-red: 240 105 95;
+    --wiki-gold: 224 197 60;
+    --wiki-silver: 72 78 86;
+    --wiki-white: 255 255 255;
+    --wiki-surface: 20 23 28;
+
+    --wiki-navy-light: 58 106 138;
+    --wiki-navy-dark: 18 36 50;
+    --wiki-teal-light: 122 189 192;
+    --wiki-teal-dark: 42 79 81;
+
+    --wiki-bg-main: 13 15 19;
+    --wiki-bg-sidebar: 22 25 31;
+    --wiki-bg-infobox: 27 35 44;
+    --wiki-border: 55 62 71;
+    --wiki-border-dark: 82 91 102;
+    --wiki-text: 224 226 230;
+    --wiki-text-muted: 158 165 175;
+    --wiki-link: 132 180 212;
+    --wiki-link-hover: 158 208 210;
+    --wiki-link-new: 240 105 95;
+  }
+
   body {
     @apply bg-wiki-bg-main text-wiki-text font-sans antialiased;
     font-size: 14px;
     line-height: 1.6;
   }
 
-  ::selection { background: #284B6330; color: #284B63; }
+  ::selection { background: rgb(var(--wiki-teal) / 0.25); color: rgb(var(--wiki-link)); }
   ::-webkit-scrollbar { width: 6px; }
-  ::-webkit-scrollbar-track { background: #f3f4f6; }
-  ::-webkit-scrollbar-thumb { background: #c8ccd1; border-radius: 3px; }
+  ::-webkit-scrollbar-track { background: rgb(var(--wiki-bg-sidebar)); }
+  ::-webkit-scrollbar-thumb { background: rgb(var(--wiki-border-dark)); border-radius: 3px; }
+
+  /* text-wiki-navy é usado como cor de destaque em fundos claros; no escuro
+     vira o azul claro dos links, mantendo contraste. */
+  .dark .text-wiki-navy { color: rgb(var(--wiki-link)); }
+  .dark .hover\:text-wiki-navy:hover { color: rgb(var(--wiki-link)); }
 }
 
 @layer components {
@@ -98,7 +159,7 @@
 
   /* ── Pré-visualização de menção (hover) ─────────────── */
   .wiki-preview {
-    @apply fixed z-40 w-80 max-w-[calc(100vw-16px)] bg-white border border-wiki-border shadow-xl rounded p-3 pointer-events-none print:hidden;
+    @apply fixed z-40 w-80 max-w-[calc(100vw-16px)] bg-wiki-surface border border-wiki-border shadow-xl rounded p-3 pointer-events-none print:hidden;
     animation: wiki-preview-in 0.12s ease-out;
   }
   .wiki-preview-title   { @apply font-bold text-sm text-wiki-charcoal font-sans leading-snug mb-1; }
@@ -129,6 +190,22 @@
     @apply text-wiki-text-muted pointer-events-none float-left h-0;
     content: attr(data-placeholder);
   }
+
+  /* ── Histórico / diff ───────────────────────────────── */
+  .diff-add { @apply bg-wiki-teal/20 text-wiki-text rounded px-0.5; }
+  .diff-del { @apply bg-wiki-red/20 text-wiki-text line-through rounded px-0.5; }
+
+  /* ── Command palette ────────────────────────────────── */
+  .command-item { @apply flex items-center gap-2 px-3 py-2 text-sm cursor-pointer; }
+  .command-item-active { @apply bg-wiki-navy/10 text-wiki-navy; }
+
+  /* ── Marcadores de mapa ─────────────────────────────── */
+  .map-marker {
+    @apply absolute -translate-x-1/2 -translate-y-full rounded-full border-2 border-white shadow-md flex items-center justify-center transition-transform;
+    width: 26px;
+    height: 26px;
+  }
+  .map-marker:hover { transform: translate(-50%, -100%) scale(1.15); }
 }
 
 /* ── Print / PDF ────────────────────────────────────── */
@@ -149,9 +226,9 @@
 .wiki-content ul.task-list li { display: flex; align-items: flex-start; gap: 8px; }
 .wiki-content ul.task-list li input { margin-top: 3px; accent-color: #3C6E71; }
 
-.wiki-content ul li::marker { color: #284B63; }
-.wiki-content ol li::marker { color: #284B63; font-weight: 600; }
+.wiki-content ul li::marker { color: rgb(var(--wiki-navy)); }
+.wiki-content ol li::marker { color: rgb(var(--wiki-navy)); font-weight: 600; }
 
 /* Lista de definição */
-.wiki-content dl dt { font-weight: 600; color: #353535; margin-top: 8px; }
-.wiki-content dl dd { margin-left: 16px; color: #54595d; font-size: 13px; }
+.wiki-content dl dt { font-weight: 600; color: rgb(var(--wiki-charcoal)); margin-top: 8px; }
+.wiki-content dl dd { margin-left: 16px; color: rgb(var(--wiki-text-muted)); font-size: 13px; }

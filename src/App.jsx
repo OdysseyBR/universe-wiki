@@ -4,10 +4,26 @@ import Home from './pages/Home'
 import Category from './pages/Category'
 import Article from './pages/Article'
 import ArticleEditor from './pages/ArticleEditor'
+import ArticleHistory from './pages/ArticleHistory'
 import Search from './pages/Search'
 import Login from './pages/Login'
 import ManageCategories from './pages/ManageCategories'
 import ManageUniverses from './pages/ManageUniverses'
+import Special from './pages/Special'
+import AllPages from './pages/AllPages'
+import OrphanPages from './pages/OrphanPages'
+import BrokenLinks from './pages/BrokenLinks'
+import RecentChanges from './pages/RecentChanges'
+import RandomArticle from './pages/RandomArticle'
+import Drafts from './pages/Drafts'
+import Timeline from './pages/Timeline'
+import MapsList from './pages/MapsList'
+import MapView from './pages/MapView'
+import ManageMaps from './pages/ManageMaps'
+import MapEditor from './pages/MapEditor'
+import About from './pages/About'
+import Glossary from './pages/Glossary'
+import NotFound from './pages/NotFound'
 import { useAuth } from './contexts/AuthContext'
 
 function ProtectedRoute({ children }) {
@@ -24,11 +40,36 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="category/:cat" element={<Category />} />
         <Route path="article/:id" element={<Article />} />
+        <Route path="article/:id/history" element={<ProtectedRoute><ArticleHistory /></ProtectedRoute>} />
         <Route path="search" element={<Search />} />
         <Route path="new" element={<ProtectedRoute><ArticleEditor /></ProtectedRoute>} />
         <Route path="edit/:id" element={<ProtectedRoute><ArticleEditor /></ProtectedRoute>} />
+
+        {/* Páginas especiais */}
+        <Route path="special" element={<Special />} />
+        <Route path="special/all" element={<AllPages />} />
+        <Route path="special/orphans" element={<OrphanPages />} />
+        <Route path="special/broken" element={<BrokenLinks />} />
+        <Route path="special/recent" element={<RecentChanges />} />
+        <Route path="special/random" element={<RandomArticle />} />
+        <Route path="special/drafts" element={<ProtectedRoute><Drafts /></ProtectedRoute>} />
+
+        {/* Linha do tempo, mapas, glossário e sobre */}
+        <Route path="timeline" element={<Timeline />} />
+        <Route path="maps" element={<MapsList />} />
+        <Route path="maps/:id" element={<MapView />} />
+        <Route path="glossary" element={<Glossary />} />
+        <Route path="about" element={<About />} />
+
+        {/* Admin */}
         <Route path="manage-categories" element={<ProtectedRoute><ManageCategories /></ProtectedRoute>} />
         <Route path="manage-universes" element={<ProtectedRoute><ManageUniverses /></ProtectedRoute>} />
+        <Route path="manage-maps" element={<ProtectedRoute><ManageMaps /></ProtectedRoute>} />
+        <Route path="manage-maps/new" element={<ProtectedRoute><MapEditor /></ProtectedRoute>} />
+        <Route path="manage-maps/:id" element={<ProtectedRoute><MapEditor /></ProtectedRoute>} />
+
+        {/* 404 */}
+        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   )

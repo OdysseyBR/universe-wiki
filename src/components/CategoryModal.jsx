@@ -28,44 +28,44 @@ export default function CategoryModal({ onClose, onCreated }) {
   }
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-ink-900 border border-ink-700/60 rounded-2xl w-full max-w-md p-6 animate-slide-up" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="font-display text-xl font-bold text-ink-50">Nova categoria</h2>
-          <button onClick={onClose} className="text-ink-500 hover:text-ink-300 transition-colors">
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-wiki-surface border border-wiki-border rounded-lg w-full max-w-md p-5 shadow-xl animate-fade-in" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="text-lg font-bold text-wiki-charcoal font-sans">Nova categoria</h2>
+          <button onClick={onClose} className="text-wiki-text-muted hover:text-wiki-charcoal transition-colors">
             <X size={18} />
           </button>
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-4">
           {/* Nome */}
           <div>
-            <label className="block text-xs font-mono text-ink-500 uppercase tracking-wider mb-2">Nome *</label>
+            <label className="block text-xs font-bold text-wiki-text-muted uppercase tracking-wider mb-2">Nome *</label>
             <input
               type="text"
               value={name}
               onChange={e => setName(e.target.value)}
               placeholder="Ex: Mitologia, Tecnologia..."
-              className="w-full bg-ink-800 border border-ink-700/50 rounded-lg px-4 py-2.5 text-ink-100 placeholder-ink-600 focus:outline-none focus:border-amber-500/50"
+              className="w-full bg-wiki-surface border border-wiki-border rounded px-3 py-2 text-sm text-wiki-text placeholder-wiki-silver focus:outline-none focus:border-wiki-navy"
               autoFocus
             />
           </div>
 
           {/* Ícone */}
           <div>
-            <label className="block text-xs font-mono text-ink-500 uppercase tracking-wider mb-2">
+            <label className="block text-xs font-bold text-wiki-text-muted uppercase tracking-wider mb-2">
               Ícone — selecionado: <CategoryIcon name={icon} size={16} className="inline-flex align-middle" />
             </label>
-            <div className="grid grid-cols-10 gap-1 max-h-40 overflow-y-auto bg-ink-800/50 rounded-xl p-2 border border-ink-700/30">
+            <div className="grid grid-cols-10 gap-1 max-h-40 overflow-y-auto bg-wiki-bg-sidebar rounded p-2 border border-wiki-border">
               {ICON_OPTIONS.map(iconKey => (
                 <button
                   key={iconKey}
                   type="button"
                   onClick={() => setIcon(iconKey)}
-                  className={`p-1.5 rounded-lg transition-all ${
+                  className={`p-1.5 rounded transition-all ${
                     icon === iconKey
-                      ? 'bg-amber-500/20 ring-1 ring-amber-500/50'
-                      : 'hover:bg-ink-700/60'
+                      ? 'bg-wiki-navy/10 ring-1 ring-wiki-navy/30 text-wiki-navy'
+                      : 'hover:bg-wiki-silver/40 text-wiki-text-muted'
                   }`}
                 >
                   <CategoryIcon name={iconKey} size={18} />
@@ -75,14 +75,14 @@ export default function CategoryModal({ onClose, onCreated }) {
           </div>
 
           {/* Preview */}
-          <div className="flex items-center gap-3 p-3 bg-ink-800/40 rounded-lg border border-ink-700/30">
-            <CategoryIcon name={icon} size={20} />
-            <span className="text-sm text-ink-300">{name || 'Nome da categoria'}</span>
+          <div className="flex items-center gap-3 p-3 bg-wiki-bg-infobox rounded border border-wiki-border">
+            <CategoryIcon name={icon} size={20} className="text-wiki-navy" />
+            <span className="text-sm text-wiki-charcoal">{name || 'Nome da categoria'}</span>
           </div>
         </div>
 
         <div className="flex justify-end gap-3 mt-6">
-          <button onClick={onClose} className="btn-ghost">Cancelar</button>
+          <button onClick={onClose} className="btn-wiki">Cancelar</button>
           <button onClick={handleSave} disabled={saving} className="btn-primary">
             <Plus size={15} />
             {saving ? 'Criando...' : 'Criar categoria'}

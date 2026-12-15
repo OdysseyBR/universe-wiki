@@ -7,7 +7,7 @@
 // apenas avisa e NÃO derruba o build — o index.html fica como o Vite gerou.
 
 import { readFile, writeFile } from 'node:fs/promises'
-import { getArticles, getCategories, getUniverses } from '../shared/firestore.mjs'
+import { getPublishedArticles, getCategories, getUniverses } from '../shared/firestore.mjs'
 import { mergeCategories } from '../shared/categories.js'
 import { renderHome, buildDocument } from '../shared/prerender.mjs'
 
@@ -17,8 +17,9 @@ try {
   const shell = await readFile(TARGET, 'utf8')
   if (!shell.includes('<div id="root">')) throw new Error('index.html sem #root')
 
+  // Só artigos publicados entram na home pré-renderizada (rascunhos ficam de fora).
   const [articles, customCats, universes] = await Promise.all([
-    getArticles(), getCategories(), getUniverses(),
+    getPublishedArticles(), getCategories(), getUniverses(),
   ])
   const categories = mergeCategories(customCats)
 

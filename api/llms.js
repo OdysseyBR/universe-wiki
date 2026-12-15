@@ -3,7 +3,7 @@
 // Formato descrito em llmstxt.org — é o ponto de entrada que IAs como
 // ChatGPT, Claude e Perplexity usam para descobrir o conteúdo do site.
 
-import { getArticles, getCategories, getUniverses } from '../shared/firestore.mjs'
+import { getPublishedArticles, getCategories, getUniverses } from '../shared/firestore.mjs'
 import { mergeCategories } from '../shared/categories.js'
 import {
   SITE_URL, SITE_NAME, SITE_TAGLINE, DEFAULT_DESCRIPTION,
@@ -11,8 +11,9 @@ import {
 } from '../shared/prerender.mjs'
 
 async function load() {
+  // Apenas artigos publicados — rascunhos não são divulgados para IAs.
   const [articles, customCats, universes] = await Promise.all([
-    getArticles(), getCategories(), getUniverses(),
+    getPublishedArticles(), getCategories(), getUniverses(),
   ])
   return { articles, categories: mergeCategories(customCats), universes }
 }
@@ -30,6 +31,11 @@ function header(full) {
     DEFAULT_DESCRIPTION,
     '',
     '- [Página inicial](' + SITE_URL + '/)',
+    '- [Todas as páginas](' + SITE_URL + '/special/all)',
+    '- [Linha do tempo](' + SITE_URL + '/timeline)',
+    '- [Mapas](' + SITE_URL + '/maps)',
+    '- [Glossário](' + SITE_URL + '/glossary)',
+    '- [Sobre a Wiki](' + SITE_URL + '/about)',
     '- [Sitemap XML](' + SITE_URL + '/sitemap.xml)',
     full ? '- [Índice de artigos (llms.txt)](' + SITE_URL + '/llms.txt)'
          : '- [Texto completo dos artigos (llms-full.txt)](' + SITE_URL + '/llms-full.txt)',

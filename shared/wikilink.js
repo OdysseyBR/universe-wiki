@@ -50,25 +50,70 @@ export function uniqueCode(base, usedCodes = []) {
   return `${root}-${n}`
 }
 
-// ─── Resolução de menções ────────────────────────────────────────────────────
+// ─── Índice e resolução de menções ───────────────────────────────────────────
 // Ordem: 1) código (case-insensitive) → 2) título (só se único) → 3) quebrado.
 
-export function parseWikiLinks(html, articles = []) {
+// Índice reutilizável quando há muitas menções para resolver (páginas de
+// backlinks, links quebrados, etc.). Evita remontar os mapas a cada menção.
+export function buildArticleIndex(articles = []) {
   const byCode  = new Map()
   const byTitle = new Map()
 
   for (const a of articles || []) {
     if (a?.code) {
-      const k = a.code.toLowerCase()
+      const k = String(a.code).toLowerCase()
       if (!byCode.has(k)) byCode.set(k, a) // código duplicado: o primeiro vence
     }
     if (a?.title) {
-      const k = a.title.toLowerCase()
+      const k = String(a.title).toLowerCase()
       const group = byTitle.get(k)
       if (group) group.push(a)
       else byTitle.set(k, [a])
     }
   }
+
+  return { byCode, byTitle }
+}
+
+// `index` pode ser o objeto devolvido por buildArticleIndex OU a lista de
+// artigos (atalho para quem só tem a lista em mãos).
+export function resolveWikiTarget(target, index) {
+  const key = String(target ?? '').toLowerCase()
+  if (!key) return { article: null, ambiguous: false }
+
+  const idx = index && index.byCode && index.byTitle
+    ? index
+    : buildArticleIndex(index || [])
+
+  let article = idx.byCode.get(key) || null
+  let ambiguous = false
+
+  if (!article) {
+    const group = idx.byTitle.get(key)
+    if (group && group.length === 1) article = group[0]
+    else if (group && group.length > 1) ambiguous = true
+  }
+
+  return { article, ambiguous }
+}
+
+// Lista as menções cruas de um HTML: [{ target, custom }].
+export function extractWikiLinks(html) {
+  const out = []
+  const re = /\[\[([^\]]+)\]\]/g
+  let m
+  while ((m = re.exec(String(html ?? '')))) {
+    const raw = m[1]
+    const sep = raw.indexOf('|')
+    const target = (sep === -1 ? raw : raw.slice(0, sep)).trim()
+    const custom = sep === -1 ? null : raw.slice(sep + 1).trim()
+    if (target) out.push({ target, custom })
+  }
+  return out
+}
+
+export function parseWikiLinks(html, articles = []) {
+  const index = buildArticleIndex(articles)
 
   return String(html ?? '').replace(/\[\[([^\]]+)\]\]/g, (match, raw) => {
     const sep = raw.indexOf('|')
@@ -76,15 +121,7 @@ export function parseWikiLinks(html, articles = []) {
     const custom = sep === -1 ? null : raw.slice(sep + 1).trim()
     if (!target) return escapeHtml(match)
 
-    const key = target.toLowerCase()
-    let article = byCode.get(key) || null
-    let ambiguous = false
-
-    if (!article) {
-      const group = byTitle.get(key)
-      if (group && group.length === 1) article = group[0]
-      else if (group && group.length > 1) ambiguous = true
-    }
+    const { article, ambiguous } = resolveWikiTarget(target, index)
 
     if (!article) {
       const label = custom || target

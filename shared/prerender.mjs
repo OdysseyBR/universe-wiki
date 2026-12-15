@@ -13,6 +13,7 @@ import {
   DEFAULT_OG_IMAGE, DEFAULT_ROBOTS, NOINDEX_ROBOTS, escapeHtml,
 } from './site.js'
 import { parseWikiLinks } from './wikilink.js'
+import { isDraft, isPublished } from './articles.js'
 
 // Reexportados para quem importa de prerender.mjs (funções em /api).
 export {
@@ -219,10 +220,16 @@ function richListsHtml(lists) {
 }
 
 export function renderArticle({ article, articles = [], categories = [], universes = [], canonical }) {
+  // Rascunho nunca é exposto a crawlers — mesmo que alguém peça a URL direta.
+  if (isDraft(article)) {
+    return renderNotFound({ canonical: canonical || `${SITE_URL}/article/${article.id}` })
+  }
+
   const cat = categories.find(c => c.id === article.category) || { id: article.category, label: article.category }
   const universeLabel = getUniverseLabel(article.universe, mergeUniverses(universes))
+  const published = articles.filter(isPublished)
   const content = article.content
-    ? parseWikiLinks(article.content, articles)
+    ? parseWikiLinks(article.content, published)
     : '<p class="text-wiki-text-muted italic">Sem conteúdo ainda.</p>'
   const plain = stripHtml(article.content)
   const description = article.summary || truncate(plain, 200)
@@ -316,7 +323,7 @@ export function renderArticle({ article, articles = [], categories = [], univers
 
 export function renderCategory({ category, articles = [], categories = [], universes = [], canonical }) {
   const list = articles
-    .filter(a => a.category === category.id)
+    .filter(a => a.category === category.id && isPublished(a))
     .sort((a, b) => (a.title || '').localeCompare(b.title || '', 'pt-BR'))
   const url = canonical || `${SITE_URL}/category/${category.id}`
   const description = `${list.length} ${list.length === 1 ? 'artigo' : 'artigos'} na categoria ${category.label} da ${SITE_NAME}.`
@@ -376,7 +383,8 @@ export function renderCategory({ category, articles = [], categories = [], unive
 // ─── Página inicial (gerada no build) ────────────────────────────────────────
 
 export function renderHome({ articles = [], categories = [], universes = [], canonical = `${SITE_URL}/` }) {
-  const recent = [...articles]
+  const published = articles.filter(isPublished)
+  const recent = [...published]
     .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))
     .slice(0, 15)
 
@@ -401,7 +409,7 @@ export function renderHome({ articles = [], categories = [], universes = [], can
     '<div class="p-6 max-w-4xl animate-fade-in">',
     '  <div class="border-b border-wiki-border pb-3 mb-5">',
     `    <h1 class="text-2xl font-bold text-wiki-charcoal font-sans">Bem-vindo ao ${SITE_NAME}</h1>`,
-    `    <p class="text-sm text-wiki-text-muted mt-1">A enciclopédia do universo literário — ${articles.length} ${articles.length === 1 ? 'artigo publicado' : 'artigos publicados'}</p>`,
+    `    <p class="text-sm text-wiki-text-muted mt-1">A enciclopédia do universo literário — ${published.length} ${published.length === 1 ? 'artigo publicado' : 'artigos publicados'}</p>`,
     '  </div>',
     '  <div class="border border-wiki-border bg-wiki-bg-infobox p-4 mb-5 text-sm">',
     '    <p class="text-wiki-text leading-relaxed">Este wiki documenta o universo literário criado pelo autor — um mundo realista com múltiplas histórias que abrangem temas como ciência, política, cultura e muito mais. Use o menu lateral para navegar pelas categorias ou a busca para encontrar artigos específicos.</p>',

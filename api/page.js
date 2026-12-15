@@ -5,8 +5,9 @@
 // (GPTBot, ClaudeBot, PerplexityBot…) lê o texto e segue os links.
 
 import { readFile } from 'node:fs/promises'
-import { getDocument, getArticles, getCategories, getUniverses } from '../shared/firestore.mjs'
+import { getDocument, getPublishedArticles, getCategories, getUniverses } from '../shared/firestore.mjs'
 import { mergeCategories } from '../shared/categories.js'
+import { isDraft } from '../shared/articles.js'
 import {
   SITE_URL, buildDocument, renderArticle, renderCategory, renderNotFound,
 } from '../shared/prerender.mjs'
@@ -74,16 +75,17 @@ export default async function handler(req, res) {
 
     if (route === 'article' && id) {
       const [article, articles, customCats, universes] = await Promise.all([
-        getDocument('articles', id), getArticles(), getCategories(), getUniverses(),
+        getDocument('articles', id), getPublishedArticles(), getCategories(), getUniverses(),
       ])
       const canonical = `${SITE_URL}/article/${id}`
-      rendered = article
+      // Rascunhos respondem 404 para crawlers (só o admin logado os vê no app).
+      rendered = article && !isDraft(article)
         ? renderArticle({ article, articles, categories: mergeCategories(customCats), universes, canonical })
         : renderNotFound({ canonical })
 
     } else if (route === 'category' && slug) {
       const [articles, customCats, universes] = await Promise.all([
-        getArticles(), getCategories(), getUniverses(),
+        getPublishedArticles(), getCategories(), getUniverses(),
       ])
       const categories = mergeCategories(customCats)
       const category = categories.find(c => c.id === slug)

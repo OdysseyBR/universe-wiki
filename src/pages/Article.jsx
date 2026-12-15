@@ -1,12 +1,17 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useMemo } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { getArticle, deleteArticle, getAllArticles, CATEGORY_LABELS, CATEGORY_ICONS } from '../lib/db'
 import { CategoryIcon } from '../lib/categoryIcons'
-import { parseWikiLinks } from '../lib/wikilink'
+import { parseWikiLinks, buildArticleIndex, resolveWikiTarget } from '../lib/wikilink'
+import { getBacklinks, getRelatedArticles } from '../lib/articleUtils'
+import { isDraft, isPublished } from '../../shared/articles'
+import { SITE_URL } from '../../shared/site'
 import { getUniverseLabel, useUniverses } from '../lib/universes'
 import { RichListRenderer } from '../components/RichList'
-import { Pencil, Trash2, Clock, Music, ChevronRight, Printer, Globe } from 'lucide-react'
+import RelationsView from '../components/RelationsView'
+import FamilyTree from '../components/FamilyTree'
+import { Pencil, Trash2, Clock, Music, ChevronRight, Printer, Globe, Link2, Check, History, Users, ArrowRight } from 'lucide-react'
 import { formatDistanceToNow, format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Seo from '../components/Seo'
@@ -82,6 +87,44 @@ function InfoboxImages({ images }) {
   )
 }
 
+function ArticleTimeline({ events = [], index }) {
+  const sorted = [...events].sort((a, b) => {
+    const ay = Number.isFinite(a.year) ? a.year : Infinity
+    const by = Number.isFinite(b.year) ? b.year : Infinity
+    return ay - by
+  })
+  if (!sorted.length) return null
+  return (
+    <section className="clear-both mt-8">
+      <h2 className="text-lg font-bold text-wiki-charcoal border-b border-wiki-border pb-1 mb-3 font-sans flex items-center gap-1.5">
+        <Clock size={17} /> Linha do tempo
+      </h2>
+      <ol className="relative border-l-2 border-wiki-border ml-2 space-y-3">
+        {sorted.map((ev, i) => {
+          const resolved = ev.code ? resolveWikiTarget(ev.code, index).article : null
+          return (
+            <li key={i} className="ml-4 relative">
+              <span className="absolute -left-[21px] top-1.5 w-2.5 h-2.5 rounded-full bg-wiki-teal border-2 border-wiki-surface" />
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-wiki-teal">
+                  {Number.isFinite(ev.year) ? ev.year : '—'}
+                </span>
+                {ev.era && <span className="text-[10px] uppercase tracking-wide text-wiki-text-muted">{ev.era}</span>}
+                {ev.title && <span className="text-sm font-semibold text-wiki-charcoal">{ev.title}</span>}
+                {resolved && <Link to={`/article/${resolved.id}`} className="text-xs wiki-link">ver artigo →</Link>}
+              </div>
+              {ev.description && <p className="text-xs text-wiki-text-muted mt-0.5">{ev.description}</p>}
+            </li>
+          )
+        })}
+      </ol>
+      <div className="mt-2">
+        <Link to="/timeline" className="text-xs wiki-link">Ver linha do tempo completa →</Link>
+      </div>
+    </section>
+  )
+}
+
 export default function Article() {
   const { id } = useParams()
   const { isAdmin } = useAuth()
@@ -93,6 +136,7 @@ export default function Article() {
   const [parsedContent, setParsedContent] = useState('')
   const [toc, setToc]               = useState([])
   const [codeCopied, setCodeCopied] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
   const universes = useUniverses()
 
   // Clique no código copia a menção [[código]] pronta pra colar em outro artigo.
@@ -101,6 +145,14 @@ export default function Article() {
       await navigator.clipboard.writeText(`[[${article.code}]]`)
       setCodeCopied(true)
       setTimeout(() => setCodeCopied(false), 1500)
+    } catch { /* clipboard indisponível: nada a fazer */ }
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(`${SITE_URL}/article/${id}`)
+      setLinkCopied(true)
+      setTimeout(() => setLinkCopied(false), 1500)
     } catch { /* clipboard indisponível: nada a fazer */ }
   }
 
@@ -166,18 +218,28 @@ export default function Article() {
 
   useEffect(() => {
     window.scrollTo(0, 0)
+    setLoading(true)
     Promise.all([getArticle(id), getAllArticles()]).then(([data, all]) => {
+      // Rascunhos só são visíveis para o admin — e o artigo atual sempre entra.
+      const visible = isAdmin ? all : all.filter(a => isPublished(a) || a.id === id)
       setArticle(data)
-      setAllArticles(all)
+      setAllArticles(visible)
       if (data?.content) {
-        const linked = parseWikiLinks(data.content, all)
+        const linked = parseWikiLinks(data.content, visible)
         const withIds = addHeadingIds(linked)
         setParsedContent(withIds)
         setToc(buildTOC(withIds))
+      } else {
+        setParsedContent('')
+        setToc([])
       }
       setLoading(false)
     })
-  }, [id])
+  }, [id, isAdmin])
+
+  const articleIndex = useMemo(() => buildArticleIndex(allArticles), [allArticles])
+  const backlinks = useMemo(() => getBacklinks(article, allArticles), [article, allArticles])
+  const related = useMemo(() => getRelatedArticles(article, allArticles, 6), [article, allArticles])
 
   async function handleDelete() {
     if (!window.confirm(`Deletar "${article.title}"?`)) return
@@ -195,6 +257,13 @@ export default function Article() {
   )
 
   if (!article) return (
+    <div className="p-6 text-center">
+      <p className="text-wiki-text-muted mb-3 italic">Artigo não encontrado.</p>
+      <Link to="/" className="wiki-link text-sm">← Voltar ao início</Link>
+    </div>
+  )
+
+  if (isDraft(article) && !isAdmin) return (
     <div className="p-6 text-center">
       <p className="text-wiki-text-muted mb-3 italic">Artigo não encontrado.</p>
       <Link to="/" className="wiki-link text-sm">← Voltar ao início</Link>
@@ -221,11 +290,18 @@ export default function Article() {
         <ChevronRight size={11} />
         <span className="text-wiki-charcoal font-medium">{article.title}</span>
         <div className="ml-auto flex items-center gap-3">
+          <button onClick={copyLink} className="flex items-center gap-1 text-wiki-text-muted hover:text-wiki-navy transition-colors" title="Copiar link permanente deste artigo">
+            {linkCopied ? <Check size={11} className="text-wiki-teal" /> : <Link2 size={11} />}
+            {linkCopied ? 'Link copiado!' : 'Copiar link'}
+          </button>
           <button onClick={() => window.print()} className="flex items-center gap-1 text-wiki-text-muted hover:text-wiki-navy transition-colors">
             <Printer size={11} /> Exportar PDF
           </button>
           {isAdmin && (
             <>
+              <Link to={`/article/${id}/history`} className="flex items-center gap-1 text-wiki-text-muted hover:text-wiki-navy">
+                <History size={11} /> Histórico
+              </Link>
               <Link to={`/edit/${id}`} className="flex items-center gap-1 text-wiki-teal hover:underline">
                 <Pencil size={11} /> Editar
               </Link>
@@ -265,6 +341,11 @@ export default function Article() {
             }`}>
               <Globe size={10} />
               {universeLabel}
+            </span>
+          )}
+          {isDraft(article) && (
+            <span className="flex items-center gap-1 px-2 py-0.5 rounded font-semibold text-xs uppercase tracking-wide border bg-wiki-gold/20 border-wiki-gold/50 text-wiki-charcoal">
+              Rascunho
             </span>
           )}
           {article.tags?.map(tag => (
@@ -375,6 +456,59 @@ export default function Article() {
         {/* Listas detalhadas */}
         {article.richLists?.length > 0 && (
           <RichListRenderer lists={article.richLists} />
+        )}
+
+        {/* Relações (aliados, inimigos, afiliações) */}
+        {article.relations?.length > 0 && (
+          <RelationsView relations={article.relations} index={articleIndex} />
+        )}
+
+        {/* Árvore genealógica */}
+        <FamilyTree family={article.family} index={articleIndex} articleId={article.id} />
+
+        {/* Linha do tempo do artigo */}
+        {article.timeline?.length > 0 && (
+          <ArticleTimeline events={article.timeline} index={articleIndex} />
+        )}
+
+        {/* Backlinks */}
+        {backlinks.length > 0 && (
+          <section className="clear-both mt-8">
+            <h2 className="text-lg font-bold text-wiki-charcoal border-b border-wiki-border pb-1 mb-3 font-sans">
+              Mencionado em
+            </h2>
+            <ul className="flex flex-wrap gap-2">
+              {backlinks.map(b => (
+                <li key={b.id}>
+                  <Link to={`/article/${b.id}`}
+                    className="text-xs border border-wiki-border bg-wiki-bg-sidebar px-2 py-1 rounded text-wiki-link hover:border-wiki-teal inline-flex items-center gap-1">
+                    <ArrowRight size={11} /> {b.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* Relacionados */}
+        {related.length > 0 && (
+          <section className="clear-both mt-8">
+            <h2 className="text-lg font-bold text-wiki-charcoal border-b border-wiki-border pb-1 mb-3 font-sans">
+              Veja também
+            </h2>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {related.map(r => (
+                <Link key={r.id} to={`/article/${r.id}`}
+                  className="block border border-wiki-border bg-wiki-bg-infobox p-3 rounded hover:border-wiki-teal transition-colors">
+                  <div className="flex items-center gap-1.5 text-sm font-semibold text-wiki-link">
+                    <CategoryIcon name={CATEGORY_ICONS[r.category] || 'scroll'} size={13} className="flex-shrink-0" />
+                    {r.title}
+                  </div>
+                  {r.summary && <p className="text-xs text-wiki-text-muted mt-1 line-clamp-2">{r.summary}</p>}
+                </Link>
+              ))}
+            </div>
+          </section>
         )}
 
         {/* Footer */}

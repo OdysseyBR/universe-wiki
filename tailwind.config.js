@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: 'class',
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
@@ -10,29 +11,32 @@ export default {
         mono: ['"IBM Plex Mono"', 'monospace'],
       },
       colors: {
+        // Todas as cores da wiki vêm de variáveis CSS (ver src/index.css) para
+        // que o modo escuro troque a paleta inteira sem duplicar classes.
         wiki: {
-          charcoal: '#353535',
-          navy:     '#284B63',
-          teal:     '#3C6E71',
-          red:      '#D02B1C',
-          gold:     '#D4B60E',
-          silver:   '#D9D9D9',
-          white:    '#FFFFFF',
+          charcoal:     'rgb(var(--wiki-charcoal) / <alpha-value>)',
+          navy:         'rgb(var(--wiki-navy) / <alpha-value>)',
+          teal:         'rgb(var(--wiki-teal) / <alpha-value>)',
+          red:          'rgb(var(--wiki-red) / <alpha-value>)',
+          gold:         'rgb(var(--wiki-gold) / <alpha-value>)',
+          silver:       'rgb(var(--wiki-silver) / <alpha-value>)',
+          white:        'rgb(var(--wiki-white) / <alpha-value>)',
+          surface:      'rgb(var(--wiki-surface) / <alpha-value>)',
           // Derivados
-          'navy-light':  '#3a6a8a',
-          'navy-dark':   '#1a3347',
-          'teal-light':  '#4d8a8d',
-          'teal-dark':   '#2a4f51',
-          'bg-main':     '#f8f9fa',
-          'bg-sidebar':  '#f3f4f6',
-          'bg-infobox':  '#eaf1f8',
-          'border':      '#c8ccd1',
-          'border-dark': '#a2a9b1',
-          'text':        '#202122',
-          'text-muted':  '#54595d',
-          'link':        '#284B63',
-          'link-hover':  '#3C6E71',
-          'link-new':    '#D02B1C',
+          'navy-light':  'rgb(var(--wiki-navy-light) / <alpha-value>)',
+          'navy-dark':   'rgb(var(--wiki-navy-dark) / <alpha-value>)',
+          'teal-light':  'rgb(var(--wiki-teal-light) / <alpha-value>)',
+          'teal-dark':   'rgb(var(--wiki-teal-dark) / <alpha-value>)',
+          'bg-main':     'rgb(var(--wiki-bg-main) / <alpha-value>)',
+          'bg-sidebar':  'rgb(var(--wiki-bg-sidebar) / <alpha-value>)',
+          'bg-infobox':  'rgb(var(--wiki-bg-infobox) / <alpha-value>)',
+          'border':      'rgb(var(--wiki-border) / <alpha-value>)',
+          'border-dark': 'rgb(var(--wiki-border-dark) / <alpha-value>)',
+          'text':        'rgb(var(--wiki-text) / <alpha-value>)',
+          'text-muted':  'rgb(var(--wiki-text-muted) / <alpha-value>)',
+          'link':        'rgb(var(--wiki-link) / <alpha-value>)',
+          'link-hover':  'rgb(var(--wiki-link-hover) / <alpha-value>)',
+          'link-new':    'rgb(var(--wiki-link-new) / <alpha-value>)',
         }
       },
       animation: {

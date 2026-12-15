@@ -166,7 +166,7 @@ export default function InfoboxEditor({ rows, onChange, images, onImagesChange, 
         ) : (
           <div className="border border-wiki-border divide-y divide-wiki-border">
             {rows.map((row, i) => (
-              <div key={i} className={`flex items-center gap-2 p-2 ${row.type === 'section' ? 'bg-wiki-navy/5' : 'bg-white'}`}>
+              <div key={i} className={`flex items-center gap-2 p-2 ${row.type === 'section' ? 'bg-wiki-navy/5' : 'bg-wiki-surface'}`}>
                 <div className="flex flex-col gap-0.5 flex-shrink-0">
                   <button type="button" onClick={() => moveRow(i, -1)} disabled={i === 0}
                     className="text-wiki-text-muted hover:text-wiki-navy disabled:opacity-20 text-xs leading-none">▲</button>
@@ -175,18 +175,18 @@ export default function InfoboxEditor({ rows, onChange, images, onImagesChange, 
                 </div>
 
                 <select value={row.type} onChange={e => updateRow(i, 'type', e.target.value)}
-                  className="text-xs border border-wiki-border px-1.5 py-1 text-wiki-text bg-white focus:outline-none w-24 flex-shrink-0">
+                  className="text-xs border border-wiki-border px-1.5 py-1 text-wiki-text bg-wiki-surface focus:outline-none w-24 flex-shrink-0">
                   {ROW_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
                 </select>
 
                 <input type="text" value={row.label} onChange={e => updateRow(i, 'label', e.target.value)}
                   placeholder={row.type === 'section' ? 'Título da seção...' : 'Rótulo...'}
-                  className="flex-1 text-xs border border-wiki-border px-2 py-1 text-wiki-text bg-white focus:outline-none focus:border-wiki-navy" />
+                  className="flex-1 text-xs border border-wiki-border px-2 py-1 text-wiki-text bg-wiki-surface focus:outline-none focus:border-wiki-navy" />
 
                 {row.type !== 'section' && (
                   <input type="text" value={row.value} onChange={e => updateRow(i, 'value', e.target.value)}
                     placeholder="Valor..."
-                    className="flex-1 text-xs border border-wiki-border px-2 py-1 text-wiki-text bg-white focus:outline-none focus:border-wiki-navy" />
+                    className="flex-1 text-xs border border-wiki-border px-2 py-1 text-wiki-text bg-wiki-surface focus:outline-none focus:border-wiki-navy" />
                 )}
 
                 <button type="button" onClick={() => removeRow(i)} className="text-wiki-text-muted hover:text-wiki-red flex-shrink-0">

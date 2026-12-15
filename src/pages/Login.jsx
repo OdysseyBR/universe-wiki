@@ -29,7 +29,7 @@ export default function Login() {
           <p className="text-sm text-wiki-text-muted mt-1">Entre para acessar o wiki</p>
         </div>
 
-        <div className="border border-wiki-border bg-white p-5 space-y-2">
+        <div className="border border-wiki-border bg-wiki-surface p-5 space-y-2">
           <button onClick={loginGoogle}
             className="w-full flex items-center justify-center gap-2 border border-wiki-border hover:bg-wiki-bg-sidebar text-wiki-text text-sm px-4 py-2.5 transition-colors">
             <GoogleIcon /> Entrar com Google

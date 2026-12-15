@@ -3,10 +3,13 @@ import { useSearchParams, Link } from 'react-router-dom'
 import { searchArticles, getAllArticles, CATEGORY_LABELS, CATEGORY_ICONS } from '../lib/db'
 import { CategoryIcon } from '../lib/categoryIcons'
 import { Search, Loader, ChevronRight } from 'lucide-react'
+import { useAuth } from '../contexts/AuthContext'
+import { isPublished } from '../../shared/articles'
 import Seo from '../components/Seo'
 
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const { isAdmin } = useAuth()
   const q = searchParams.get('q') || ''
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(false)
@@ -22,13 +25,14 @@ export default function SearchPage() {
     setSearched(true)
     if (isTagSearch) {
       getAllArticles().then(all => {
-        setResults(all.filter(a => (a.tags || []).some(t => t.toLowerCase().includes(searchTerm))))
+        const visible = isAdmin ? all : all.filter(isPublished)
+        setResults(visible.filter(a => (a.tags || []).some(t => t.toLowerCase().includes(searchTerm))))
         setLoading(false)
       })
     } else {
-      searchArticles(q).then(data => { setResults(data); setLoading(false) })
+      searchArticles(q, { includeDrafts: isAdmin }).then(data => { setResults(data); setLoading(false) })
     }
-  }, [q])
+  }, [q, isAdmin, isTagSearch, searchTerm])
 
   function handleSearch(e) {
     e.preventDefault()
@@ -55,7 +59,7 @@ export default function SearchPage() {
             value={query}
             onChange={e => setQuery(e.target.value)}
             placeholder="Buscar artigos... ou #tag"
-            className="flex-1 border border-wiki-border text-sm px-3 py-2 focus:outline-none focus:border-wiki-navy text-wiki-text bg-white rounded"
+            className="flex-1 border border-wiki-border text-sm px-3 py-2 focus:outline-none focus:border-wiki-navy text-wiki-text bg-wiki-surface rounded"
             autoFocus
           />
           <button type="submit" className="btn-primary px-5">

@@ -1,28 +1,45 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { getRecentArticles, getAllCategories, CATEGORY_LABELS, CATEGORY_ICONS } from '../lib/db'
+import { getRecentArticles, getPublishedArticles, getAllCategories, CATEGORY_LABELS, CATEGORY_ICONS } from '../lib/db'
 import { CategoryIcon } from '../lib/categoryIcons'
-import { Plus, Clock, ChevronRight, Globe } from 'lucide-react'
+import { Plus, Clock, ChevronRight, Globe, ListTree, History, Map as MapIcon, BookOpen, Info, Shuffle } from 'lucide-react'
 import { getUniverseLabel, useUniverses } from '../lib/universes'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import Seo from '../components/Seo'
 
+const QUICK_LINKS = [
+  { to: '/special/all', label: 'Todas as páginas', icon: ListTree },
+  { to: '/timeline', label: 'Linha do tempo', icon: History },
+  { to: '/maps', label: 'Mapas', icon: MapIcon },
+  { to: '/glossary', label: 'Glossário', icon: BookOpen },
+  { to: '/special/random', label: 'Artigo aleatório', icon: Shuffle },
+  { to: '/about', label: 'Sobre a Wiki', icon: Info },
+]
+
 export default function Home() {
   const { isAdmin } = useAuth()
   const [recent, setRecent] = useState([])
+  const [allPublished, setAllPublished] = useState([])
   const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(true)
   const universes = useUniverses()
 
   useEffect(() => {
-    Promise.all([getRecentArticles(10), getAllCategories()]).then(([arts, cats]) => {
+    Promise.all([getRecentArticles(10), getPublishedArticles(), getAllCategories()]).then(([arts, published, cats]) => {
       setRecent(arts)
+      setAllPublished(published)
       setCategories(cats)
       setLoading(false)
     })
   }, [])
+
+  const stats = useMemo(() => ({
+    articles: allPublished.length,
+    categories: new Set(allPublished.map(a => a.category).filter(Boolean)).size,
+    universes: new Set(allPublished.map(a => a.universe).filter(Boolean)).size,
+  }), [allPublished])
 
   return (
     <div className="p-6 max-w-4xl animate-fade-in">
@@ -32,7 +49,9 @@ export default function Home() {
       <div className="border-b border-wiki-border pb-3 mb-5">
         <h1 className="text-2xl font-bold text-wiki-charcoal font-sans">Bem-vindo ao Vaha Wiki</h1>
         <p className="text-sm text-wiki-text-muted mt-1">
-          A enciclopédia do universo literário — {recent.length} artigos publicados
+          A enciclopédia do universo literário — {loading
+            ? '...'
+            : `${stats.articles} ${stats.articles === 1 ? 'artigo publicado' : 'artigos publicados'} em ${stats.categories} ${stats.categories === 1 ? 'categoria' : 'categorias'} e ${stats.universes} ${stats.universes === 1 ? 'universo' : 'universos'}`}
         </p>
       </div>
 
@@ -47,6 +66,23 @@ export default function Home() {
               histórias que abrangem temas como ciência, política, cultura e muito mais. Use o menu lateral
               para navegar pelas categorias ou a busca para encontrar artigos específicos.
             </p>
+          </div>
+
+          {/* Exploração rápida */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-6">
+            {QUICK_LINKS.map(item => {
+              const Icon = item.icon
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className="flex items-center gap-2 border border-wiki-border bg-wiki-bg-sidebar px-3 py-2 text-xs text-wiki-link hover:border-wiki-teal hover:bg-wiki-surface transition-colors rounded"
+                >
+                  <Icon size={14} className="flex-shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              )
+            })}
           </div>
 
           {/* Atualizados recentemente */}
@@ -96,6 +132,11 @@ export default function Home() {
                 })}
               </ul>
             )}
+            <div className="mt-3">
+              <Link to="/special/recent" className="text-xs wiki-link inline-flex items-center gap-1">
+                Ver todas as mudanças recentes <ChevronRight size={11} />
+              </Link>
+            </div>
           </div>
         </div>
 

@@ -2,7 +2,7 @@
 // Rota: /sitemap.xml (via rewrite no vercel.json). Lista home, categorias e
 // todos os artigos, com <lastmod> baseado em updatedAt.
 
-import { getArticles, getCategories } from '../shared/firestore.mjs'
+import { getPublishedArticles, getCategories } from '../shared/firestore.mjs'
 import { mergeCategories } from '../shared/categories.js'
 import { SITE_URL, escapeHtml, iso } from '../shared/prerender.mjs'
 
@@ -16,7 +16,8 @@ function urlEntry(loc, { lastmod, priority, changefreq } = {}) {
 
 export default async function handler(req, res) {
   try {
-    const [articles, customCats] = await Promise.all([getArticles(), getCategories()])
+    // Rascunhos ficam de fora do sitemap.
+    const [articles, customCats] = await Promise.all([getPublishedArticles(), getCategories()])
     const categories = mergeCategories(customCats)
 
     const newest = articles.reduce((max, a) => {
@@ -34,6 +35,9 @@ export default async function handler(req, res) {
         changefreq: 'weekly',
         priority: '0.8',
       })),
+      ...['/timeline', '/maps', '/glossary', '/special/all', '/about'].map(path =>
+        urlEntry(`${SITE_URL}${path}`, { changefreq: 'weekly', priority: '0.5' })
+      ),
       ...articles.map(a => urlEntry(`${SITE_URL}/article/${a.id}`, {
         lastmod: iso(a.updatedAt) || iso(a.createdAt) || undefined,
         changefreq: 'weekly',

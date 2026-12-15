@@ -21,10 +21,14 @@ export const FILE_LIMITS = {
   LIST_ROWS: 50,
   TAGS: 30,
   CONTENT_CHARS: 400000,
+  TIMELINE_EVENTS: 200,
+  RELATIONS: 60,
+  FAMILY_MEMBERS: 60,
 }
 
 const ROW_TYPES = ['normal', 'sub', 'section']
 const COL_TYPES = ['text', 'image']
+const RELATION_TYPES = ['ally', 'enemy', 'affiliation', 'family']
 
 const str = v => (typeof v === 'string' ? v : '')
 
@@ -160,6 +164,77 @@ function normRichLists(raw, warnings) {
   return out
 }
 
+// Linha do tempo: [{ year, era, title, description, code }]
+function normTimeline(raw, warnings) {
+  if (raw == null) return []
+  if (!Array.isArray(raw)) {
+    warnings.push('O campo "timeline" não era uma lista — foi ignorado.')
+    return []
+  }
+  let events = raw.filter(e => e && typeof e === 'object')
+  if (events.length > FILE_LIMITS.TIMELINE_EVENTS) {
+    warnings.push(`Linha do tempo com ${events.length} eventos — apenas os ${FILE_LIMITS.TIMELINE_EVENTS} primeiros foram mantidos.`)
+    events = events.slice(0, FILE_LIMITS.TIMELINE_EVENTS)
+  }
+  return events
+    .map(e => {
+      const yearNum = e.year === '' || e.year == null ? null : Number(e.year)
+      return {
+        year: Number.isFinite(yearNum) ? yearNum : null,
+        era: str(e.era).trim(),
+        title: str(e.title).trim(),
+        description: str(e.description).trim(),
+        code: slugifyCode(str(e.code)),
+      }
+    })
+    .filter(e => e.title || e.description)
+}
+
+// Relações: [{ type, code }] — type em ally/enemy/affiliation/family.
+function normRelations(raw, warnings) {
+  if (raw == null) return []
+  if (!Array.isArray(raw)) {
+    warnings.push('O campo "relations" não era uma lista — foi ignorado.')
+    return []
+  }
+  let relations = raw.filter(r => r && typeof r === 'object')
+  if (relations.length > FILE_LIMITS.RELATIONS) {
+    warnings.push(`Relações com ${relations.length} itens — apenas as ${FILE_LIMITS.RELATIONS} primeiras foram mantidas.`)
+    relations = relations.slice(0, FILE_LIMITS.RELATIONS)
+  }
+  return relations
+    .map(r => ({
+      type: RELATION_TYPES.includes(r.type) ? r.type : 'affiliation',
+      code: slugifyCode(str(r.code)),
+    }))
+    .filter(r => r.code)
+}
+
+// Família: { parents: [code], spouses: [code], children: [code] }
+function normFamily(raw, warnings) {
+  const empty = { parents: [], spouses: [], children: [] }
+  if (raw == null) return empty
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    warnings.push('O campo "family" não era um objeto — foi ignorado.')
+    return empty
+  }
+  const list = value => {
+    if (!Array.isArray(value)) return []
+    const out = []
+    for (const item of value) {
+      const c = slugifyCode(str(item))
+      if (c && !out.includes(c)) out.push(c)
+      if (out.length >= FILE_LIMITS.FAMILY_MEMBERS) break
+    }
+    return out
+  }
+  return {
+    parents: list(raw.parents),
+    spouses: list(raw.spouses),
+    children: list(raw.children),
+  }
+}
+
 // ─── Exportar ────────────────────────────────────────────────────────────────
 // Monta o arquivo a partir do estado do editor. Mídia fica de fora por
 // contrato: infoboxImages/infoboxAudio não entram, <img> sai do content e
@@ -182,6 +257,10 @@ export function serializeArticle(article = {}) {
       content,
       infobox: normInfobox(article.infobox, warnings),
       richLists: normRichLists(article.richLists, warnings),
+      status: article.status === 'draft' ? 'draft' : 'published',
+      timeline: normTimeline(article.timeline, warnings),
+      relations: normRelations(article.relations, warnings),
+      family: normFamily(article.family, warnings),
     },
   }
 }
@@ -289,6 +368,10 @@ export function parseArticleFile(text, opts = {}) {
     content: sanitizeHtml(stripMedia(str(a.content))),
     infobox: normInfobox(a.infobox, warnings),
     richLists: normRichLists(a.richLists, warnings),
+    status: a.status === 'draft' ? 'draft' : 'published',
+    timeline: normTimeline(a.timeline, warnings),
+    relations: normRelations(a.relations, warnings),
+    family: normFamily(a.family, warnings),
   }
 
   return { ok: true, errors: [], warnings, article }

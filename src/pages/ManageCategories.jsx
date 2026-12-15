@@ -28,7 +28,7 @@ function EditRow({ cat, onSave, onCancel }) {
     <div className="border border-wiki-teal/30 bg-wiki-teal/5 p-3 space-y-3">
       <div className="flex items-center gap-2">
         <input type="text" value={label} onChange={e => setLabel(e.target.value)}
-          className="flex-1 border border-wiki-border px-3 py-1.5 text-sm text-wiki-charcoal focus:outline-none focus:border-wiki-navy bg-white" />
+          className="flex-1 border border-wiki-border px-3 py-1.5 text-sm text-wiki-charcoal focus:outline-none focus:border-wiki-navy bg-wiki-surface" />
         <button onClick={handleSave} disabled={saving} className="btn-primary text-xs py-1.5">
           {saving ? <Loader size={12} className="animate-spin" /> : <Save size={12} />} Salvar
         </button>
@@ -132,7 +132,7 @@ export default function ManageCategories() {
               <div className="flex items-center gap-2">
                 <input type="text" value={newLabel} onChange={e => setNewLabel(e.target.value)}
                   placeholder="Nome da categoria..."
-                  className="flex-1 border border-wiki-border px-3 py-1.5 text-sm text-wiki-charcoal focus:outline-none focus:border-wiki-navy bg-white" />
+                  className="flex-1 border border-wiki-border px-3 py-1.5 text-sm text-wiki-charcoal focus:outline-none focus:border-wiki-navy bg-wiki-surface" />
                 <button onClick={handleCreate} disabled={saving} className="btn-primary text-xs py-1.5">
                   {saving ? <Loader size={12} className="animate-spin" /> : <Plus size={12} />} Criar
                 </button>

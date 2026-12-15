@@ -39,12 +39,12 @@ function ColumnEditor({ columns, onChange }) {
               value={col.name}
               onChange={e => updateCol(i, 'name', e.target.value)}
               placeholder={`Nome da coluna ${i + 1}...`}
-              className="flex-1 text-xs border border-wiki-border px-2 py-1 bg-white focus:outline-none focus:border-wiki-navy text-wiki-charcoal"
+              className="flex-1 text-xs border border-wiki-border px-2 py-1 bg-wiki-surface focus:outline-none focus:border-wiki-navy text-wiki-charcoal"
             />
             <select
               value={col.type}
               onChange={e => updateCol(i, 'type', e.target.value)}
-              className="text-xs border border-wiki-border px-1.5 py-1 bg-white focus:outline-none w-20 flex-shrink-0 text-wiki-text"
+              className="text-xs border border-wiki-border px-1.5 py-1 bg-wiki-surface focus:outline-none w-20 flex-shrink-0 text-wiki-text"
             >
               <option value="text">Texto</option>
               <option value="image">Imagem</option>
@@ -171,14 +171,14 @@ export default function RichListEditor({ lists, onChange }) {
               value={list.title}
               onChange={e => updateList(li, 'title', e.target.value)}
               placeholder="Título da tabela..."
-              className="flex-1 text-sm font-semibold border border-wiki-border px-2 py-1 text-wiki-charcoal focus:outline-none focus:border-wiki-navy bg-white"
+              className="flex-1 text-sm font-semibold border border-wiki-border px-2 py-1 text-wiki-charcoal focus:outline-none focus:border-wiki-navy bg-wiki-surface"
             />
             <button type="button" onClick={() => removeList(li)} className="text-wiki-red hover:opacity-80">
               <Trash2 size={14} />
             </button>
           </div>
 
-          <div className="p-3 space-y-3 bg-white">
+          <div className="p-3 space-y-3 bg-wiki-surface">
             {/* Editor de colunas */}
             <ColumnEditor
               columns={list.columns}
@@ -205,7 +205,7 @@ export default function RichListEditor({ lists, onChange }) {
                     </thead>
                     <tbody>
                       {(list.rows || []).map((row, ri) => (
-                        <tr key={ri} className={ri % 2 === 0 ? 'bg-white' : 'bg-wiki-bg-sidebar'}>
+                        <tr key={ri} className={ri % 2 === 0 ? 'bg-wiki-surface' : 'bg-wiki-bg-sidebar'}>
                           <td className="border border-wiki-border px-2 py-1 text-center text-wiki-text-muted">{ri + 1}</td>
                           {(list.columns || []).map((col, ci) => (
                             <td key={ci} className="border border-wiki-border px-1 py-1">
@@ -280,7 +280,7 @@ export function RichListRenderer({ lists }) {
                 {rows.map((row, ri) => {
                   const cells = row.cells || []
                   return (
-                    <tr key={ri} className={ri % 2 === 0 ? 'bg-white' : 'bg-wiki-bg-sidebar'}>
+                    <tr key={ri} className={ri % 2 === 0 ? 'bg-wiki-surface' : 'bg-wiki-bg-sidebar'}>
                       {columns.map((col, ci) => (
                         <td key={ci} className="border border-wiki-border px-3 py-2 align-middle">
                           {col.type === 'image' && cells[ci] ? (

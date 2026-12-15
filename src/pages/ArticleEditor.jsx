@@ -3,7 +3,9 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
-import { createArticle, updateArticle, getArticle, getAllArticles, subscribeToCategorias, slugifyCategory } from '../lib/db'
+import { createArticle, updateArticle, getArticle, getAllArticles, createRevision, subscribeToCategorias, slugifyCategory } from '../lib/db'
+import { useAuth } from '../contexts/AuthContext'
+import { articleSnapshot, sameSnapshot } from '../lib/revisions'
 import { useUniverses } from '../lib/universes'
 import { serializeArticle, parseArticleFile } from '../../shared/articlefile'
 import { generateCode, uniqueCode, slugifyCode } from '../../shared/wikilink'
@@ -11,14 +13,18 @@ import { CategoryIcon } from '../lib/categoryIcons'
 import CategoryModal from '../components/CategoryModal'
 import UniverseSelector from '../components/UniverseSelector'
 import InfoboxEditor from '../components/InfoboxEditor'
+import InfoboxTemplatePicker from '../components/InfoboxTemplatePicker'
 import RichListEditor from '../components/RichList'
-import { Bold, Italic, List, ListOrdered, Quote, Minus, Heading2, Heading3, ArrowLeft, Save, Loader, Plus, Upload, Download, AtSign, Copy, Check } from 'lucide-react'
+import TimelineEditor from '../components/TimelineEditor'
+import RelationsEditor from '../components/RelationsEditor'
+import FamilyEditor from '../components/FamilyEditor'
+import { Bold, Italic, List, ListOrdered, Quote, Minus, Heading2, Heading3, ArrowLeft, Save, Loader, Plus, Upload, Download, AtSign, Copy, Check, Eye, EyeOff } from 'lucide-react'
 import Seo from '../components/Seo'
 
 function ToolbarBtn({ onClick, active, title, children }) {
   return (
     <button type="button" onClick={onClick} title={title}
-      className={`p-1.5 rounded transition-colors text-sm ${active ? 'bg-wiki-navy/10 text-wiki-navy' : 'text-gray-500 hover:text-gray-800 hover:bg-gray-100'}`}>
+      className={`p-1.5 rounded transition-colors text-sm ${active ? 'bg-wiki-navy/10 text-wiki-navy' : 'text-wiki-text-muted hover:text-wiki-charcoal hover:bg-wiki-silver/40'}`}>
       {children}
     </button>
   )
@@ -28,11 +34,12 @@ export default function ArticleEditor() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const { user } = useAuth()
   const isEditing = Boolean(id)
 
-  const [title, setTitle]                     = useState('')
+  const [title, setTitle]                     = useState(searchParams.get('title') || '')
   const [summary, setSummary]                 = useState('')
-  const [category, setCategory]               = useState(searchParams.get('category') || 'characters')
+  const [category, setCategory]               = useState(searchParams.get('category') || 'universo')
   const [code, setCode]                       = useState('')
   const [codeTouched, setCodeTouched]         = useState(false)
   const [tags, setTags]                       = useState('')
@@ -40,6 +47,10 @@ export default function ArticleEditor() {
   const [infoboxAudio, setInfoboxAudio]       = useState('')
   const [infobox, setInfobox]                 = useState([])
   const [richLists, setRichLists]             = useState([])
+  const [timeline, setTimeline]               = useState([])
+  const [relations, setRelations]             = useState([])
+  const [family, setFamily]                   = useState({ parents: [], spouses: [], children: [] })
+  const [status, setStatus]                   = useState('published')
   const [universe, setUniverse]               = useState('geral')
   const [saving, setSaving]                   = useState(false)
   const [loading, setLoading]                 = useState(isEditing)
@@ -83,12 +94,18 @@ export default function ArticleEditor() {
         if (data) {
           setTitle(data.title || '')
           setSummary(data.summary || '')
-          setCategory(data.category || 'characters')
+          setCategory(data.category || 'universo')
           setTags((data.tags || []).join(', '))
           setInfoboxImages(Array.isArray(data.infoboxImages) && data.infoboxImages.length === 3 ? data.infoboxImages : ['', '', ''])
           setInfoboxAudio(data.infoboxAudio || '')
           setInfobox(data.infobox || [])
           setRichLists(data.richLists || [])
+          setTimeline(Array.isArray(data.timeline) ? data.timeline : [])
+          setRelations(Array.isArray(data.relations) ? data.relations : [])
+          setFamily(data.family && typeof data.family === 'object'
+            ? { parents: data.family.parents || [], spouses: data.family.spouses || [], children: data.family.children || [] }
+            : { parents: [], spouses: [], children: [] })
+          setStatus(data.status === 'draft' ? 'draft' : 'published')
           setUniverse(data.universe || 'geral')
           setCode(data.code || '')
           setCodeTouched(Boolean(data.code))
@@ -137,11 +154,46 @@ export default function ArticleEditor() {
         columns: l.columns || [],
         rows: (l.rows || []).map(r => ({ ...r, cells: r.cells || [] }))
       })),
+      timeline: (timeline || [])
+        .map(ev => {
+          const yearNum = ev.year === '' || ev.year == null ? null : Number(ev.year)
+          return {
+            year: Number.isFinite(yearNum) ? yearNum : null,
+            era: (ev.era || '').trim(),
+            title: (ev.title || '').trim(),
+            description: (ev.description || '').trim(),
+            code: ev.code || '',
+          }
+        })
+        .filter(ev => ev.title || ev.description),
+      relations: (relations || [])
+        .filter(r => r && r.code)
+        .map(r => ({ type: r.type || 'affiliation', code: r.code })),
+      family: {
+        parents: (family?.parents || []).filter(Boolean),
+        spouses: (family?.spouses || []).filter(Boolean),
+        children: (family?.children || []).filter(Boolean),
+      },
+      status: status === 'draft' ? 'draft' : 'published',
       universe: universe || 'geral',
     }
     try {
-      if (isEditing) { await updateArticle(id, data); navigate(`/article/${id}`) }
-      else { const ref = await createArticle(data); navigate(`/article/${ref.id}`) }
+      if (isEditing) {
+        // Guarda a versão ATUAL no histórico antes de sobrescrever (só se algo mudou).
+        try {
+          const current = await getArticle(id)
+          if (current && !sameSnapshot(current, data)) {
+            await createRevision(id, articleSnapshot(current), user?.email || '')
+          }
+        } catch (revErr) {
+          console.warn('Não foi possível salvar a revisão:', revErr)
+        }
+        await updateArticle(id, data)
+        navigate(`/article/${id}`)
+      } else {
+        const ref = await createArticle(data)
+        navigate(`/article/${ref.id}`)
+      }
     } catch { alert('Erro ao salvar.'); setSaving(false) }
   }
 
@@ -161,6 +213,10 @@ export default function ArticleEditor() {
       content: editor?.getHTML() || '',
       infobox,
       richLists,
+      status,
+      timeline,
+      relations,
+      family,
     })
     const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
@@ -210,6 +266,10 @@ export default function ArticleEditor() {
     setTags(a.tags.join(', '))
     setInfobox(a.infobox)
     setRichLists(a.richLists)
+    setStatus(a.status === 'draft' ? 'draft' : 'published')
+    setTimeline(a.timeline || [])
+    setRelations(a.relations || [])
+    setFamily(a.family || { parents: [], spouses: [], children: [] })
     editor?.commands.setContent(a.content)
   }
 
@@ -335,11 +395,39 @@ export default function ArticleEditor() {
           onChange={setUniverse}
         />
 
+        {/* Estado: publicado ou rascunho */}
+        <div>
+          <label className="block text-xs font-bold text-wiki-text-muted uppercase tracking-wider mb-2">Estado da página</label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setStatus('published')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-sm border transition-all ${
+                status === 'published'
+                  ? 'bg-wiki-teal/10 border-wiki-teal/40 text-wiki-teal font-semibold'
+                  : 'border-wiki-border text-wiki-text-muted hover:border-wiki-teal/40 hover:text-wiki-teal'
+              }`}>
+              <Eye size={14} /> Publicado
+            </button>
+            <button type="button" onClick={() => setStatus('draft')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-sm border transition-all ${
+                status === 'draft'
+                  ? 'bg-wiki-gold/20 border-wiki-gold/50 text-wiki-charcoal font-semibold'
+                  : 'border-wiki-border text-wiki-text-muted hover:border-wiki-gold/50 hover:text-wiki-charcoal'
+              }`}>
+              <EyeOff size={14} /> Rascunho
+            </button>
+          </div>
+          <p className="text-xs mt-1.5 text-wiki-text-muted">
+            {status === 'draft'
+              ? 'Rascunho: só você (admin) vê este artigo. Ele não aparece nas listas, na busca, na linha do tempo nem no sitemap.'
+              : 'Publicado: visível para todos os leitores e indexado pelos buscadores.'}
+          </p>
+        </div>
+
         {/* Título */}
         <div>
           <label className="block text-xs font-bold text-wiki-text-muted uppercase tracking-wider mb-2">Título *</label>
           <input type="text" value={title} onChange={e => setTitle(e.target.value)} placeholder="Nome do artigo..."
-            className="w-full border border-wiki-border bg-white px-3 py-2.5 text-xl font-bold text-wiki-charcoal placeholder-wiki-silver focus:outline-none focus:border-wiki-navy font-sans" />
+            className="w-full border border-wiki-border bg-wiki-surface px-3 py-2.5 text-xl font-bold text-wiki-charcoal placeholder-wiki-silver focus:outline-none focus:border-wiki-navy font-sans" />
         </div>
 
         {/* Código da menção */}
@@ -352,7 +440,7 @@ export default function ArticleEditor() {
               onChange={e => { setCodeTouched(true); setCode(e.target.value) }}
               onBlur={() => setCode(c => slugifyCode(c))}
               placeholder="gerado a partir do título"
-              className="flex-1 border border-wiki-border bg-white px-3 py-2.5 text-sm font-mono text-wiki-charcoal placeholder-wiki-silver focus:outline-none focus:border-wiki-navy" />
+              className="flex-1 border border-wiki-border bg-wiki-surface px-3 py-2.5 text-sm font-mono text-wiki-charcoal placeholder-wiki-silver focus:outline-none focus:border-wiki-navy" />
             <button type="button" onClick={copyMention} className="btn-wiki"
               title="Copiar a menção [[código]] pronta pra colar em outro artigo">
               {codeCopied ? <Check size={14} className="text-wiki-teal" /> : <Copy size={14} />}
@@ -375,7 +463,7 @@ export default function ArticleEditor() {
         <div>
           <label className="block text-xs font-bold text-wiki-text-muted uppercase tracking-wider mb-2">Resumo</label>
           <textarea value={summary} onChange={e => setSummary(e.target.value)} placeholder="Uma frase descrevendo este artigo..." rows={2}
-            className="w-full border border-wiki-border bg-white px-3 py-2 text-wiki-text placeholder-wiki-silver focus:outline-none focus:border-wiki-navy resize-none text-sm" />
+            className="w-full border border-wiki-border bg-wiki-surface px-3 py-2 text-wiki-text placeholder-wiki-silver focus:outline-none focus:border-wiki-navy resize-none text-sm" />
         </div>
 
         {/* Tags */}
@@ -384,8 +472,11 @@ export default function ArticleEditor() {
             Tags <span className="normal-case font-normal text-wiki-text-muted">(separadas por vírgula)</span>
           </label>
           <input type="text" value={tags} onChange={e => setTags(e.target.value)} placeholder="ex: protagonista, história 1..."
-            className="w-full border border-wiki-border bg-white px-3 py-2 text-wiki-text placeholder-wiki-silver focus:outline-none focus:border-wiki-navy text-sm font-mono" />
+            className="w-full border border-wiki-border bg-wiki-surface px-3 py-2 text-wiki-text placeholder-wiki-silver focus:outline-none focus:border-wiki-navy text-sm font-mono" />
         </div>
+
+        {/* Modelo de infobox por tipo de artigo */}
+        <InfoboxTemplatePicker category={category} rows={infobox} onChange={setInfobox} />
 
         {/* Infobox */}
         <InfoboxEditor
@@ -400,10 +491,24 @@ export default function ArticleEditor() {
         {/* Listas detalhadas */}
         <RichListEditor lists={richLists} onChange={setRichLists} />
 
+        {/* Linha do tempo (eventos) */}
+        <TimelineEditor events={timeline} onChange={setTimeline} articles={allArticles} />
+
+        {/* Relações entre artigos */}
+        <RelationsEditor relations={relations} onChange={setRelations} articles={allArticles} />
+
+        {/* Família / árvore genealógica */}
+        <FamilyEditor
+          family={family}
+          onChange={setFamily}
+          articles={allArticles}
+          excludeIds={id ? [id] : []}
+        />
+
         {/* Editor */}
         <div>
           <label className="block text-xs font-bold text-wiki-text-muted uppercase tracking-wider mb-2">Conteúdo</label>
-          <div className="border border-wiki-border bg-white">
+          <div className="border border-wiki-border bg-wiki-surface">
             <div className="flex items-center gap-0.5 p-2 border-b border-wiki-border flex-wrap bg-wiki-bg-sidebar">
               <ToolbarBtn onClick={() => editor?.chain().focus().toggleBold().run()} active={editor?.isActive('bold')} title="Negrito"><Bold size={14} /></ToolbarBtn>
               <ToolbarBtn onClick={() => editor?.chain().focus().toggleItalic().run()} active={editor?.isActive('italic')} title="Itálico"><Italic size={14} /></ToolbarBtn>
@@ -421,7 +526,7 @@ export default function ArticleEditor() {
                   <AtSign size={14} />
                 </ToolbarBtn>
                 {showMention && (
-                  <div className="absolute z-20 left-0 top-full mt-1 w-80 bg-white border border-wiki-border shadow-lg rounded">
+                  <div className="absolute z-20 left-0 top-full mt-1 w-80 bg-wiki-surface border border-wiki-border shadow-lg rounded">
                     <input
                       type="text" autoFocus value={mentionQuery}
                       onChange={e => setMentionQuery(e.target.value)}

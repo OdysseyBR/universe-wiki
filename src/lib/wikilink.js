@@ -4,4 +4,5 @@
 
 export {
   parseWikiLinks, slugifyCode, generateCode, uniqueCode, isValidCode,
+  buildArticleIndex, resolveWikiTarget, extractWikiLinks,
 } from '../../shared/wikilink'
