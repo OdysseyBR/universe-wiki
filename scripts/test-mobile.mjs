@@ -533,6 +533,10 @@ check('package.json: sem o SDK firebase (app usa REST)', !depNames.has('firebase
 check('package.json: dependências usadas declaradas',
   ['expo-image', 'expo-clipboard', 'expo-status-bar', 'react-native-safe-area-context', 'react-native-gesture-handler', 'react-native-screens', 'react-native-reanimated', 'react-native-worklets', '@react-native-async-storage/async-storage', '@expo/vector-icons'].every(d => depNames.has(d)))
 check('package.json: não é um wrapper web (sem react-dom/react-native-web/webview)', !depNames.has('react-dom') && !depNames.has('react-native-web') && !depNames.has('react-native-webview'))
+check('package.json: babel-preset-expo em devDependencies (necessário para o Metro/Babel)',
+  typeof pkg.devDependencies?.['babel-preset-expo'] === 'string' && pkg.devDependencies['babel-preset-expo'].startsWith('~58.'))
+check('package.json: override de react-dom alinhado ao react do SDK (19.3.0)',
+  pkg.overrides?.['react-dom'] === pkg.dependencies.react)
 
 {
   const appJson = JSON.parse(read('mobile/app.json')).expo

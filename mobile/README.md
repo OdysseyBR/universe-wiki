@@ -208,5 +208,7 @@ Expo Go, emulador ou aparelho.
 - Áudio da infobox mostra um aviso para ouvir no site (o player nativo não foi incluído).
 - Mapas usam a imagem original e marcadores em percentuais; zoom/pan nativo não foi incluído.
 - O primeiro carregamento e o assistente precisam de internet; depois o app lê o cache offline.
-- `mobile/node_modules` não foi instalado neste repositório (o ambiente de desenvolvimento não tinha rede para
-  o registro npm); rode `npm install` antes de `npm start`.
+- `node_modules` não é versionado: rode `npm install` em `mobile/` (o `package-lock.json` é versionado) antes
+  de `npm start`. No PowerShell, se aparecer \"npm não é reconhecido\", instale o Node.js LTS (nodejs.org) e
+  reabra o terminal; se aparecer erro de \"execução de scripts desabilitada\", rode uma vez
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
