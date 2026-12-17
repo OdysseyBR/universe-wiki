@@ -1,16 +1,18 @@
 # Atlas de Valenmor
 
-O atlas é o “Google Maps do universo”: um globo 3D navegável de **Valenmor** com pinos
-cadastrados no Firestore, busca, filtros por tipo e um editor administrativo. A lógica
-geográfica fica em `shared/geo.js` (módulo **puro**, sem React/Firebase), para ser
-reaproveitada pelo site, pelas funções da Vercel e pelo futuro app mobile.
+O atlas é o “Google Maps do universo”: um globo 3D navegável de **Valenmor** com pinos e
+textos do mapa cadastrados no Firestore, busca, filtros por tipo e um editor
+administrativo. A lógica geográfica fica em `shared/geo.js` (módulo **puro**, sem
+React/Firebase), para ser reaproveitada pelo site, pelas funções da Vercel e pelo futuro
+app mobile.
 
 ## Rotas
 
 - `/atlas` — página pública. Aceita `?lugar=<id>` para abrir um pino direto (link
   compartilhável).
 - `/manage-atlas` — editor administrativo (somente admin). Aceita `?pino=<id>` para abrir
-  um pino já existente (usado pelo botão “Editar pino” do card público).
+  um pino já existente (usado pelo botão “Editar pino” do card público) e `?texto=<id>`
+  para abrir um texto do mapa.
 - `/maps` e `/manage-maps` continuam no ar por enquanto; quando o atlas estiver validado,
   `/maps` pode redirecionar para `/atlas`.
 
@@ -18,17 +20,17 @@ reaproveitada pelo site, pelas funções da Vercel e pelo futuro app mobile.
 
 | Arquivo | Papel |
 | --- | --- |
-| `shared/geo.js` | Tipos de pino, coordenadas, Mercator, validação, busca/filtros e contagem. |
+| `shared/geo.js` | Tipos de pino, textos do mapa (tamanhos/cores), coordenadas, Mercator, validação, busca/filtros e contagem. |
 | `scripts/test-geo.mjs` | Testes puros do atlas (`node scripts/test-geo.mjs`). |
-| `src/lib/atlas.js` | Coleção `places` no Firestore (tempo real, criar, editar, excluir). |
-| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, atmosfera e pinos HTML. |
-| `src/pages/Atlas.jsx` | Página pública: globo, busca, filtros, lista, card e fallback sem WebGL. |
-| `src/pages/ManageAtlas.jsx` | Editor: clique/arraste no globo, formulário, upload e vínculo de artigo. |
+| `src/lib/atlas.js` | Coleções `places` e `labels` no Firestore (tempo real, criar, editar, excluir). |
+| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, atmosfera, pinos e textos em HTML. |
+| `src/pages/Atlas.jsx` | Página pública: globo, textos, pinos, busca, filtros, lista, card e fallback sem WebGL. |
+| `src/pages/ManageAtlas.jsx` | Editor: pinos e textos, clique/arraste no globo, formulário, upload e vínculo de artigo. |
 | `src/components/atlas/TypeIcon.jsx` | Ícone lucide de cada tipo de pino. |
 | `public/atlas/valenmor.webp` | Textura web do planeta (4096×2048, Mercator, 2:1). |
 | `public/atlas/valenmor-preview.webp` | Miniatura 1024×512 para o fallback sem WebGL. |
 | `public/atlas/stars.webp` | Campo de estrelas exibido atrás do globo (canvas transparente). |
-| `firestore.rules` | Leitura pública e escrita apenas do admin em `places` (e `atlas`). |
+| `firestore.rules` | Leitura pública e escrita apenas do admin em `places`, `labels` (e `atlas`). |
 | `api/sitemap.js` | Inclui `/atlas` no sitemap. |
 
 ## Dados dos pinos (`places`)
@@ -51,12 +53,33 @@ formulário quanto em `src/lib/atlas.js`.
 
 ### Tipos de pino
 
-Lista provisória (definida em `PLACE_TYPES`):
+Lista confirmada (definida em `PLACE_TYPES`):
 
 `continente` (Continente/Região), `reino` (Reino/Nação), `cidade` (Cidade),
 `vila` (Vila/Assentamento), `fortaleza` (Fortaleza/Castelo), `floresta` (Floresta),
 `montanha` (Montanha/Serra), `rio` (Rio/Lago/Mar), `ilha` (Ilha),
 `ruina` (Ruína/Templo) e `outro` (Outro). Cada tipo define rótulo, abreviação, ícone e cor.
+
+## Textos do mapa (`labels`)
+
+Além dos pinos, o atlas aceita **textos livres** posicionados no globo (nomes de regiões,
+mares, desertos, avisos…). Cada documento da coleção `labels` guarda:
+
+| Campo | Obrigatório | Observação |
+| --- | --- | --- |
+| `text` | sim | Até 120 caracteres; aparece exatamente como digitado. |
+| `lat`, `lon` | sim | Mesmos limites dos pinos (−85,05 a 85,05 de latitude; −180 a 180 de longitude). |
+| `size` | não | `small` (11 px), `medium` (15 px, padrão) ou `large` (21 px). |
+| `color` | não | `claro` (`#f4ecd8`, padrão), `dourado` (`#e8c45c`) ou `azul` (`#a6d8f0`). |
+| `createdAt`, `updatedAt` | — | Gravados pelo servidor. |
+
+- Visual: tipografia serifada em negrito com sombra escura para ler bem sobre o continente
+  e sobre o oceano; tamanhos e cores ficam em `LABEL_SIZES`/`LABEL_COLORS` (`shared/geo.js`).
+- Na página pública os textos ficam **abaixo dos pinos**, não interceptam cliques
+  (`pointer-events: none`) e ficam ocultos atrás do globo (`opacityWhenCovered: 0`). Não
+  entram na busca nem nos filtros da lista — são tipografia do mapa.
+- Sem WebGL, os textos aparecem sobre o mapa estático na posição Mercator correta.
+- No editor, os textos são clicáveis no globo e aparecem na aba **Textos** da lista lateral.
 
 ## Textura do planeta
 
@@ -88,6 +111,8 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte nova
 - **Pinos são marcadores HTML** (`.atlas-pin`), com ícone SVG inline, cor do tipo, rótulo
   ao passar o mouse/Selecionar e `opacityWhenCovered: 0` (ficam invisíveis e sem clique
   atrás do globo). O card do lugar é da própria aplicação, não um popup do MapLibre.
+- **Textos do mapa** são marcadores HTML (`.atlas-label`) ancorados no centro da
+  coordenada, com o mesmo `opacityWhenCovered: 0`; ficam em `z-index` abaixo dos pinos.
 - Em telas largas o globo é centralizado no espaço à direita do painel
   (`map.setPadding({ left: 352 })`); no celular o painel começa recolhido e recolhe ao
   escolher um pino.
@@ -104,13 +129,18 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte nova
 - O artigo vinculado é opcional: busca entre artigos publicados por título ou código;
   também é possível remover o vínculo.
 - Imagem: URL manual ou upload (JPG/PNG/WEBP até 2 MB) para o Cloudinary.
-- A lista lateral busca por nome, tag, tipo e artigo; clicar abre o pino para edição.
-- Sem WebGL, o mapa vira a imagem estática e as coordenadas são editadas nos campos.
+- “Novo texto” faz o mesmo para um texto do mapa: escolha tamanho e cor, clique no globo
+  (ou digite as coordenadas) e arraste o texto para ajustar; o rascunho atualiza em tempo
+  real conforme você digita.
+- A lista lateral tem abas **Pinos** e **Textos**, cada uma com busca própria; clicar abre
+  o item para edição.
+- Sem WebGL, o mapa vira a imagem estática (com pinos e textos) e as coordenadas são
+  editadas nos campos.
 
 ## Firestore
 
-As regras de `places` e `atlas` (leitura pública, escrita apenas do admin) estão em
-`firestore.rules`. Para publicar:
+As regras de `places`, `labels` e `atlas` (leitura pública, escrita apenas do admin) estão
+em `firestore.rules`. Para publicar:
 
 ```powershell
 firebase deploy --only firestore:rules --project universe-wiki
@@ -119,6 +149,6 @@ firebase deploy --only firestore:rules --project universe-wiki
 ## Testes
 
 ```powershell
-node scripts/test-geo.mjs   # validação, coordenadas, Mercator, busca, filtros e contagem
+node scripts/test-geo.mjs   # validação, coordenadas, Mercator, busca, filtros, contagem e textos
 npm run build               # gera o bundle (Atlas e ManageAtlas em chunks separados)
 ```

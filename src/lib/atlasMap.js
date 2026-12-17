@@ -1,11 +1,14 @@
 // ─── Globo do Atlas (MapLibre) ──────────────────────────────────────────────
-// Cria o mapa com a textura Mercator de Valenmor e os pinos em HTML. Usado
-// pela página pública /atlas e pelo editor /manage-atlas.
+// Cria o mapa com a textura Mercator de Valenmor, os pinos e os textos do
+// mapa (labels) em HTML. Usado pela página pública /atlas e pelo editor
+// /manage-atlas.
 
 import { Map as MapLibreMap, Marker, setWorkerUrl } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
-import { MERCATOR_MAX_LAT, getPlaceType } from '../../shared/geo'
+import {
+  MERCATOR_MAX_LAT, getPlaceType, getLabelSize, getLabelColor, normalizeLon,
+} from '../../shared/geo'
 
 // O MapLibre descobre o worker pela URL do próprio módulo; com Vite (dev e
 // build) o arquivo é empacotado em outro lugar, então apontamos explicitamente.
@@ -141,6 +144,58 @@ export function createPlaceMarker(place, { selected = false, draggable = false, 
       // posicionamento do editor: clicar sobre um pino existente escolhe a
       // coordenada daquele ponto em vez de abrir o pino).
       if (onClick(place) === false) return
+      event.stopPropagation()
+    })
+  }
+  if (draggable && onDragEnd) {
+    marker.on('dragend', () => {
+      const { lat, lng } = marker.getLngLat()
+      onDragEnd({ lat, lon: lng })
+    })
+  }
+
+  return marker
+}
+
+// ─── Textos do mapa (labels) ───────────────────────────────────────────────
+// Marcadores HTML com apenas o texto (sem pino). Na página pública são
+// `pointer-events: none`; no editor são botões clicáveis para edição.
+
+export function updateLabelMarker(el, label, selected = false) {
+  const size = getLabelSize(label?.size) || getLabelSize('medium')
+  const color = getLabelColor(label?.color) || getLabelColor('claro')
+  const text = label?.text || 'Texto'
+  el.dataset.labelId = label?.id || ''
+  el.style.fontSize = `${size.px}px`
+  el.style.setProperty('--label-color', color.value)
+  el.classList.toggle('is-selected', !!selected)
+  if (el.textContent !== text) el.textContent = text
+  if (el.classList.contains('is-interactive')) {
+    el.setAttribute('aria-label', `Texto do mapa: ${text}`)
+  }
+}
+
+export function createLabelMarker(label, {
+  selected = false, draggable = false, interactive = false, onClick, onDragEnd,
+} = {}) {
+  const el = document.createElement(interactive ? 'button' : 'span')
+  if (interactive) el.type = 'button'
+  else el.setAttribute('aria-hidden', 'true')
+  el.className = interactive ? 'atlas-label is-interactive' : 'atlas-label'
+  updateLabelMarker(el, label, selected)
+
+  const marker = new Marker({
+    element: el,
+    anchor: 'center',
+    opacityWhenCovered: 0,
+    ...(draggable ? { draggable: true, clickTolerance: 4 } : {}),
+  }).setLngLat([normalizeLon(label.lon), label.lat])
+
+  if (onClick) {
+    el.addEventListener('click', (event) => {
+      // Retornar `false` deixa o clique seguir para o mapa (modo de
+      // posicionamento do editor).
+      if (onClick(label) === false) return
       event.stopPropagation()
     })
   }

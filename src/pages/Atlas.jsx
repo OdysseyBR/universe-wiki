@@ -7,14 +7,14 @@ import {
 import Seo from '../components/Seo'
 import TypeIcon from '../components/atlas/TypeIcon'
 import { useAuth } from '../contexts/AuthContext'
-import { subscribePlaces } from '../lib/atlas'
+import { subscribePlaces, subscribeLabels } from '../lib/atlas'
 import {
-  createAtlasMap, createPlaceMarker, updatePlaceMarker, supportsWebGL,
-  ATLAS_PREVIEW_URL,
+  createAtlasMap, createPlaceMarker, createLabelMarker,
+  updatePlaceMarker, updateLabelMarker, supportsWebGL, ATLAS_PREVIEW_URL,
 } from '../lib/atlasMap'
 import {
-  PLACE_TYPES, PLACE_TYPE_IDS, getPlaceType, formatCoordinates,
-  filterPlaces, countPlacesByType, latLonToMercator,
+  PLACE_TYPES, PLACE_TYPE_IDS, getPlaceType, getLabelSize, getLabelColor,
+  formatCoordinates, filterPlaces, countPlacesByType, latLonToMercator,
 } from '../../shared/geo'
 
 const PANEL = 'border border-white/10 bg-[#08111b]/95 shadow-2xl backdrop-blur'
@@ -28,6 +28,7 @@ export default function Atlas() {
   const { isAdmin } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const [places, setPlaces] = useState([])
+  const [labels, setLabels] = useState([])
   const [placesLoaded, setPlacesLoaded] = useState(false)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState(() => !supportsWebGL())
@@ -41,6 +42,7 @@ export default function Atlas() {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const markersRef = useRef(new Map())
+  const labelMarkersRef = useRef(new Map())
   const placesRef = useRef([])
   const handledUrlRef = useRef('')
   const widePaddingRef = useRef(null)
@@ -75,6 +77,15 @@ export default function Atlas() {
     return () => unsub()
   }, [])
 
+  // ── Textos do mapa (tempo real) ──────────────────────────────────────────
+  useEffect(() => {
+    const unsub = subscribeLabels(
+      setLabels,
+      error => console.error('Atlas: falha ao carregar os textos do mapa.', error)
+    )
+    return () => unsub()
+  }, [])
+
   // ── Globo ────────────────────────────────────────────────────────────────
   useEffect(() => {
     if (mapError || !containerRef.current || mapRef.current) return undefined
@@ -105,6 +116,7 @@ export default function Atlas() {
     return () => {
       observer.disconnect()
       markersRef.current.clear()
+      labelMarkersRef.current.clear()
       mapRef.current = null
       widePaddingRef.current = null
       setMapReady(false)
@@ -203,6 +215,33 @@ export default function Atlas() {
     }
   }, [visiblePlaces, mapReady, mapError, selectedId, selectPlace])
 
+  // ── Textos do mapa (marcadores) ──────────────────────────────────────────
+  // Ficam abaixo dos pinos e não interceptam cliques (pointer-events: none).
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || mapError) return
+    const markers = labelMarkersRef.current
+    const ids = new Set(labels.map(l => l.id))
+
+    for (const [id, marker] of markers) {
+      if (!ids.has(id)) {
+        marker.remove()
+        markers.delete(id)
+      }
+    }
+    for (const label of labels) {
+      let marker = markers.get(label.id)
+      if (!marker) {
+        marker = createLabelMarker(label)
+        marker.addTo(map)
+        markers.set(label.id, marker)
+      } else {
+        marker.setLngLat([label.lon, label.lat])
+      }
+      updateLabelMarker(marker.getElement(), label, false)
+    }
+  }, [labels, mapReady, mapError])
+
   // Clique no vazio fecha o card; Esc também.
   useEffect(() => {
     const map = mapRef.current
@@ -239,7 +278,7 @@ export default function Atlas() {
       />
 
       {mapError
-        ? <AtlasFallback places={visiblePlaces} selectedId={selectedId} onSelect={selectPlace} />
+        ? <AtlasFallback places={visiblePlaces} labels={labels} selectedId={selectedId} onSelect={selectPlace} />
         : <div ref={containerRef} className="atlas-space atlas-map" />}
 
       {/* Painel de busca, filtros e resultados */}
@@ -455,12 +494,32 @@ function PlaceCard({ place, isAdmin, onClose }) {
   )
 }
 
-function AtlasFallback({ places, selectedId, onSelect }) {
+function AtlasFallback({ places, labels, selectedId, onSelect }) {
   return (
     <div className="absolute inset-0 overflow-auto bg-[#04070d] p-3 lg:pl-[364px]">
       <div className="mx-auto max-w-4xl">
         <div className="relative overflow-hidden rounded-lg border border-white/10 bg-[#08111b]">
           <img src={ATLAS_PREVIEW_URL} alt="Mapa de Valenmor" className="block w-full select-none" draggable={false} />
+          {labels.map(label => {
+            const pos = latLonToMercator(label.lat, label.lon)
+            const size = getLabelSize(label.size)
+            const color = getLabelColor(label.color)
+            return (
+              <span
+                key={label.id}
+                aria-hidden="true"
+                className="atlas-label-static pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 select-none"
+                style={{
+                  left: `${pos.x * 100}%`,
+                  top: `${pos.y * 100}%`,
+                  fontSize: `${size?.px || 15}px`,
+                  '--label-color': color?.value || '#f4ecd8',
+                }}
+              >
+                {label.text}
+              </span>
+            )
+          })}
           {places.map(place => {
             const type = getPlaceType(place.type)
             const pos = latLonToMercator(place.lat, place.lon)

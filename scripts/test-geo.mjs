@@ -9,6 +9,9 @@ import {
   formatLat, formatLon, formatCoordinates,
   normalizeTags, normalizePlace, validatePlace,
   placeMatchesQuery, filterPlaces, countPlacesByType,
+  LABEL_SIZES, LABEL_COLORS, LABEL_SIZE_IDS, LABEL_COLOR_IDS,
+  getLabelSize, normalizeLabelSize, getLabelColor, normalizeLabelColor,
+  normalizeLabel, validateLabel, filterLabels,
 } from '../shared/geo.js'
 
 let failures = 0
@@ -134,6 +137,58 @@ const PLACES = [
   const rank = filterPlaces(PLACES, { query: 'porto' })
   check('nome vence descrição', rank[0]?.id === '1' && rank.length === 2, rank.map(p => p.id).join(','))
   check('pontuação null quando não casa', placeMatchesQuery(PLACES[0], 'xyz') === null)
+}
+
+console.log('\n== textos do mapa (labels) ==')
+{
+  check('3 tamanhos', LABEL_SIZES.length === 3 && LABEL_SIZE_IDS.join(',') === 'small,medium,large')
+  check('3 cores', LABEL_COLORS.length === 3 && LABEL_COLOR_IDS.join(',') === 'claro,dourado,azul')
+  check('tamanho desconhecido vira medium', normalizeLabelSize('gigante') === 'medium')
+  check('cor desconhecida vira claro', normalizeLabelColor('rosa') === 'claro')
+  check('getLabelSize acha large', getLabelSize('large')?.px === 21)
+  check('getLabelColor acha dourado', getLabelColor('dourado')?.value === '#e8c45c')
+
+  const l = normalizeLabel({ text: '  Mar de Vaha  ', size: 'large', color: 'azul', lat: '-10.5', lon: '400' })
+  check('texto aparado', l.text === 'Mar de Vaha')
+  check('tamanho preservado', l.size === 'large')
+  check('cor preservada', l.color === 'azul')
+  check('lat numérica', l.lat === -10.5)
+  check('lon normalizada', l.lon === 40, String(l.lon))
+
+  const okLabel = validateLabel({ text: 'Mar de Vaha', lat: 10, lon: 20 })
+  check('texto válido', okLabel.ok, JSON.stringify(okLabel.errors))
+  check('padrões aplicados', okLabel.value.size === 'medium' && okLabel.value.color === 'claro')
+
+  const noText = validateLabel({ text: '   ', lat: 0, lon: 0 })
+  check('texto obrigatório', !noText.ok && !!noText.errors.text)
+
+  const longText = validateLabel({ text: 'x'.repeat(121), lat: 0, lon: 0 })
+  check('texto longo demais', !longText.ok && !!longText.errors.text)
+
+  const labelBadLat = validateLabel({ text: 'Polo', lat: 89, lon: 0 })
+  check('lat acima do limite do globo', !labelBadLat.ok && !!labelBadLat.errors.lat)
+
+  const labelBadLon = validateLabel({ text: 'Fora', lat: 0, lon: 200 })
+  check('lon fora do intervalo é rejeitada', !labelBadLon.ok && !!labelBadLon.errors.lon)
+
+  const labelEmptyCoords = validateLabel({ text: 'Sem posição', lat: '', lon: '' })
+  check('lat/lon vazias são rejeitadas', !labelEmptyCoords.ok && !!labelEmptyCoords.errors.lat && !!labelEmptyCoords.errors.lon)
+
+  const LABELS = [
+    { id: '1', text: 'Mar de Vaha', lat: 0, lon: 0 },
+    { id: '2', text: 'Terras Áridas', lat: 10, lon: 10 },
+    { id: '3', text: 'Reino de Alfa', lat: 20, lon: 20 },
+  ]
+  const byLabelText = filterLabels(LABELS, 'vaha')
+  check('busca por texto', byLabelText.length === 1 && byLabelText[0].id === '1')
+  const labelAccent = filterLabels(LABELS, 'aridas')
+  check('busca ignora acento', labelAccent.length === 1 && labelAccent[0].id === '2')
+  const labelMulti = filterLabels(LABELS, 'reino alfa')
+  check('todos os termos precisam casar', labelMulti.length === 1 && labelMulti[0].id === '3')
+  const labelNone = filterLabels(LABELS, 'dragão')
+  check('sem resultado', labelNone.length === 0)
+  const labelAlpha = filterLabels(LABELS)
+  check('ordem alfabética pt-BR', labelAlpha.map(l => l.id).join(',') === '1,3,2', labelAlpha.map(l => l.text).join(','))
 }
 
 console.log('\n== contagem por tipo ==')

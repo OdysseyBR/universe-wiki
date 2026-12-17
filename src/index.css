@@ -237,6 +237,7 @@
 
   .atlas-pin {
     position: relative;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -313,6 +314,54 @@
     box-shadow:
       0 0 0 4px color-mix(in srgb, var(--pin-color, #d8d8d8) 45%, transparent),
       0 2px 8px rgb(0 0 0 / 0.55);
+  }
+
+  /* Textos do mapa (labels): tipografia serifada com sombra para ler bem
+     tanto sobre o continente verde quanto sobre o oceano escuro. Tamanho e
+     cor vêm de shared/geo.js via JS (font-size e --label-color). */
+  .atlas-label,
+  .atlas-label-static {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    line-height: 1.15;
+    text-align: center;
+    color: var(--label-color, #f4ecd8);
+    text-shadow:
+      0 1px 2px rgb(0 0 0 / 0.95),
+      0 0 5px rgb(0 0 0 / 0.85),
+      0 0 12px rgb(0 0 0 / 0.55);
+    user-select: none;
+  }
+  .atlas-label {
+    display: block;
+    max-width: 260px;
+    padding: 1px 4px;
+    border: 0;
+    border-radius: 2px;
+    background: transparent;
+    white-space: normal;
+    pointer-events: none;
+    z-index: 1;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .atlas-label.is-interactive {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  .atlas-label.is-interactive:hover { filter: brightness(1.18); }
+  .atlas-label.is-selected {
+    outline: 1px dashed rgb(255 255 255 / 0.6);
+    outline-offset: 3px;
+    background: rgb(4 8 14 / 0.4);
+    z-index: 11;
+  }
+  /* Texto atrás do globo (MapLibre aplica opacityWhenCovered: 0). */
+  .atlas-label.maplibregl-marker-covered { pointer-events: none; }
+
+  .atlas-label-static {
+    display: block;
+    max-width: 45%;
   }
 }
 

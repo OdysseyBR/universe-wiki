@@ -2,27 +2,37 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   ChevronRight, Plus, Pencil, Trash2, Search, X, Crosshair, Loader2,
-  ImagePlus, Link2, Globe2, ArrowLeft, Check,
+  ImagePlus, Link2, Globe2, ArrowLeft, Check, Type as TextIcon, MapPin,
 } from 'lucide-react'
 import Seo from '../components/Seo'
 import TypeIcon from '../components/atlas/TypeIcon'
-import { subscribePlaces, createPlace, updatePlace, deletePlace } from '../lib/atlas'
+import {
+  subscribePlaces, subscribeLabels,
+  createPlace, updatePlace, deletePlace,
+  createLabel, updateLabel, deleteLabel,
+} from '../lib/atlas'
 import { getPublishedArticles } from '../lib/db'
 import { uploadFile, validateImage } from '../lib/cloudinary'
 import {
-  createAtlasMap, createPlaceMarker, updatePlaceMarker, supportsWebGL,
-  ATLAS_PREVIEW_URL,
+  createAtlasMap, createPlaceMarker, updatePlaceMarker,
+  createLabelMarker, updateLabelMarker, supportsWebGL, ATLAS_PREVIEW_URL,
 } from '../lib/atlasMap'
 import {
   PLACE_TYPES, getPlaceType, formatCoordinates, validatePlace,
+  LABEL_SIZES, LABEL_COLORS, getLabelSize, getLabelColor,
+  normalizeLabelSize, normalizeLabelColor, validateLabel, filterLabels,
   MERCATOR_MAX_LAT, filterPlaces, normalizeLon, latLonToMercator,
 } from '../../shared/geo'
 import { normalizeText } from '../../shared/search'
 
 const EMPTY_FORM = {
-  id: '', name: '', type: 'cidade', lat: '', lon: '',
+  kind: 'place', id: '', name: '', type: 'cidade', lat: '', lon: '',
   description: '', image: '', articleCode: '', articleId: '', articleTitle: '',
   tags: '',
+}
+
+const EMPTY_LABEL_FORM = {
+  kind: 'label', id: '', text: '', size: 'medium', color: 'claro', lat: '', lon: '',
 }
 
 const inputClass = 'w-full rounded border border-wiki-border bg-wiki-surface px-2 py-1.5 text-sm text-wiki-text outline-none transition-colors focus:border-wiki-teal'
@@ -33,6 +43,7 @@ const round6 = n => Math.round(Number(n) * 1e6) / 1e6
 
 function formFromPlace(place) {
   return {
+    kind: 'place',
     id: place.id,
     name: place.name || '',
     type: place.type || 'outro',
@@ -47,10 +58,25 @@ function formFromPlace(place) {
   }
 }
 
+function formFromLabel(label) {
+  return {
+    kind: 'label',
+    id: label.id,
+    text: label.text || '',
+    size: normalizeLabelSize(label.size),
+    color: normalizeLabelColor(label.color),
+    lat: label.lat === undefined || label.lat === null ? '' : String(label.lat),
+    lon: label.lon === undefined || label.lon === null ? '' : String(label.lon),
+  }
+}
+
 export default function ManageAtlas() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [places, setPlaces] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [labels, setLabels] = useState([])
+  const [placesLoading, setPlacesLoading] = useState(true)
+  const [labelsLoading, setLabelsLoading] = useState(true)
+  const [listTab, setListTab] = useState('places')
   const [articles, setArticles] = useState([])
   const [query, setQuery] = useState('')
   const [form, setForm] = useState(null)
@@ -68,22 +94,38 @@ export default function ManageAtlas() {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const markersRef = useRef(new Map())
+  const labelMarkersRef = useRef(new Map())
   const draftMarkerRef = useRef(null)
+  const labelDraftMarkerRef = useRef(null)
   const placesRef = useRef([])
+  const labelsRef = useRef([])
   const placingRef = useRef(false)
-  const openedParamRef = useRef('')
+  const openedPinoRef = useRef('')
+  const openedTextoRef = useRef('')
   const pinoParam = searchParams.get('pino') || ''
+  const textoParam = searchParams.get('texto') || ''
 
-  useEffect(() => { placesRef.current = places }, [places])
+  useEffect(() => { placesRef.current = places; labelsRef.current = labels }, [places, labels])
   useEffect(() => { placingRef.current = placing }, [placing])
 
   // ── Dados ────────────────────────────────────────────────────────────────
   useEffect(() => {
     const unsub = subscribePlaces(
-      list => { setPlaces(list); setLoading(false) },
+      list => { setPlaces(list); setPlacesLoading(false) },
       error => {
         console.error('Atlas: falha ao carregar os pinos.', error)
-        setLoading(false)
+        setPlacesLoading(false)
+      }
+    )
+    return () => unsub()
+  }, [])
+
+  useEffect(() => {
+    const unsub = subscribeLabels(
+      list => { setLabels(list); setLabelsLoading(false) },
+      error => {
+        console.error('Atlas: falha ao carregar os textos do mapa.', error)
+        setLabelsLoading(false)
       }
     )
     return () => unsub()
@@ -129,7 +171,9 @@ export default function ManageAtlas() {
     return () => {
       observer.disconnect()
       markersRef.current.clear()
+      labelMarkersRef.current.clear()
       draftMarkerRef.current = null
+      labelDraftMarkerRef.current = null
       mapRef.current = null
       setMapReady(false)
       map.off('click', onClick)
@@ -138,6 +182,17 @@ export default function ManageAtlas() {
   }, [mapError])
 
   // ── Abrir/editar ─────────────────────────────────────────────────────────
+  const focusOn = useCallback((lat, lon) => {
+    const map = mapRef.current
+    if (!map) return
+    map.flyTo({
+      center: [lon, lat],
+      zoom: Math.max(map.getZoom(), 2.8),
+      duration: 700,
+      essential: true,
+    })
+  }, [])
+
   const openPlace = useCallback((place) => {
     setForm(formFromPlace(place))
     setErrors({})
@@ -145,35 +200,54 @@ export default function ManageAtlas() {
     setArticleQuery('')
     setArticleOpen(false)
     setFlash('')
-    const map = mapRef.current
-    if (map) {
-      map.flyTo({
-        center: [place.lon, place.lat],
-        zoom: Math.max(map.getZoom(), 2.8),
-        duration: 700,
-        essential: true,
-      })
-    }
-  }, [])
+    focusOn(place.lat, place.lon)
+  }, [focusOn])
+
+  const openLabel = useCallback((label) => {
+    setForm(formFromLabel(label))
+    setErrors({})
+    setPlacing(false)
+    setArticleQuery('')
+    setArticleOpen(false)
+    setFlash('')
+    focusOn(label.lat, label.lon)
+  }, [focusOn])
 
   const handleMarkerClick = useCallback((place) => {
-    // Enquanto posiciona um pino novo, cliques no globo (inclusive perto de
-    // pinos existentes) servem para escolher a coordenada, não para editá-los.
+    // Enquanto posiciona um pino/texto novo, cliques no globo (inclusive perto
+    // de pinos existentes) servem para escolher a coordenada, não para editá-los.
     if (placingRef.current) return false
     const current = placesRef.current.find(p => p.id === place.id) || place
     openPlace(current)
     return undefined
   }, [openPlace])
 
+  const handleLabelClick = useCallback((label) => {
+    if (placingRef.current) return false
+    const current = labelsRef.current.find(l => l.id === label.id) || label
+    openLabel(current)
+    return undefined
+  }, [openLabel])
+
   // Link vindo do card público: /manage-atlas?pino=<id>
   useEffect(() => {
-    if (!pinoParam || openedParamRef.current === pinoParam || !places.length) return
+    if (!pinoParam || openedPinoRef.current === pinoParam || !places.length) return
     const place = places.find(p => p.id === pinoParam)
     if (place) {
-      openedParamRef.current = pinoParam
+      openedPinoRef.current = pinoParam
       openPlace(place)
     }
   }, [pinoParam, places, openPlace])
+
+  // Deep link de texto do mapa: /manage-atlas?texto=<id>
+  useEffect(() => {
+    if (!textoParam || openedTextoRef.current === textoParam || !labels.length) return
+    const label = labels.find(l => l.id === textoParam)
+    if (label) {
+      openedTextoRef.current = textoParam
+      openLabel(label)
+    }
+  }, [textoParam, labels, openLabel])
 
   function openNew() {
     setForm({ ...EMPTY_FORM })
@@ -182,6 +256,17 @@ export default function ManageAtlas() {
     setArticleQuery('')
     setArticleOpen(false)
     setFlash('')
+    setListTab('places')
+  }
+
+  function openNewLabel() {
+    setForm({ ...EMPTY_LABEL_FORM })
+    setErrors({})
+    setPlacing(true)
+    setArticleQuery('')
+    setArticleOpen(false)
+    setFlash('')
+    setListTab('labels')
   }
 
   function closeForm() {
@@ -190,16 +275,18 @@ export default function ManageAtlas() {
     setPlacing(false)
     setArticleQuery('')
     setArticleOpen(false)
-    if (pinoParam) setSearchParams({}, { replace: true })
+    if (pinoParam || textoParam) setSearchParams({}, { replace: true })
   }
 
-  // ── Marcadores ───────────────────────────────────────────────────────────
+  // ── Marcadores (pinos) ───────────────────────────────────────────────────
+  const editingPlaceId = form?.kind === 'place' ? form.id : ''
+  const editingLabelId = form?.kind === 'label' ? form.id : ''
+
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady || mapError) return
     const markers = markersRef.current
-    const editingId = form?.id || ''
-    const list = places.filter(p => p.id !== editingId)
+    const list = places.filter(p => p.id !== editingPlaceId)
     const ids = new Set(list.map(p => p.id))
 
     for (const [id, marker] of markers) {
@@ -219,26 +306,100 @@ export default function ManageAtlas() {
       }
       updatePlaceMarker(marker.getElement(), place, false)
     }
-  }, [places, mapReady, mapError, form?.id, handleMarkerClick])
+  }, [places, mapReady, mapError, editingPlaceId, handleMarkerClick])
 
-  // Pino em edição (arrastável). Substitui o marcador normal do lugar.
+  // ── Marcadores (textos do mapa) ──────────────────────────────────────────
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady || mapError) return
-    const lat = Number(form?.lat)
-    const lon = Number(form?.lon)
-    const valid = !!form && form.lat !== '' && form.lon !== '' &&
-      Number.isFinite(lat) && Number.isFinite(lon) &&
-      Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+    const markers = labelMarkersRef.current
+    const list = labels.filter(l => l.id !== editingLabelId)
+    const ids = new Set(list.map(l => l.id))
 
-    if (!valid) {
+    for (const [id, marker] of markers) {
+      if (!ids.has(id)) {
+        marker.remove()
+        markers.delete(id)
+      }
+    }
+    for (const label of list) {
+      let marker = markers.get(label.id)
+      if (!marker) {
+        marker = createLabelMarker(label, { interactive: true, onClick: handleLabelClick })
+        marker.addTo(map)
+        markers.set(label.id, marker)
+      } else {
+        marker.setLngLat([label.lon, label.lat])
+      }
+      updateLabelMarker(marker.getElement(), label, false)
+    }
+  }, [labels, mapReady, mapError, editingLabelId, handleLabelClick])
+
+  // Item em edição (pino ou texto): marcador arrastável que substitui o normal.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || mapError) return
+
+    const removeDrafts = () => {
       if (draftMarkerRef.current) {
         draftMarkerRef.current.remove()
         draftMarkerRef.current = null
       }
+      if (labelDraftMarkerRef.current) {
+        labelDraftMarkerRef.current.remove()
+        labelDraftMarkerRef.current = null
+      }
+    }
+    if (!form) { removeDrafts(); return }
+
+    const lat = Number(form.lat)
+    const lon = Number(form.lon)
+    const valid = form.lat !== '' && form.lon !== '' &&
+      Number.isFinite(lat) && Number.isFinite(lon) &&
+      Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+
+    if (!valid) { removeDrafts(); return }
+
+    const onDragEnd = ({ lat: nextLat, lon: nextLon }) => {
+      setForm(current => current ? {
+        ...current,
+        lat: String(round6(nextLat)),
+        lon: String(round6(normalizeLon(nextLon))),
+      } : current)
+    }
+
+    if (form.kind === 'label') {
+      if (draftMarkerRef.current) {
+        draftMarkerRef.current.remove()
+        draftMarkerRef.current = null
+      }
+      const draft = {
+        id: form.id || '__draft__',
+        text: form.text || 'Novo texto',
+        size: form.size,
+        color: form.color,
+        lat,
+        lon,
+      }
+      if (!labelDraftMarkerRef.current) {
+        labelDraftMarkerRef.current = createLabelMarker(draft, {
+          selected: true,
+          interactive: true,
+          draggable: true,
+          onDragEnd,
+        })
+        labelDraftMarkerRef.current.addTo(map)
+      } else {
+        labelDraftMarkerRef.current.setLngLat([lon, lat])
+        updateLabelMarker(labelDraftMarkerRef.current.getElement(), draft, true)
+      }
       return
     }
 
+    if (labelDraftMarkerRef.current) {
+      labelDraftMarkerRef.current.remove()
+      labelDraftMarkerRef.current = null
+    }
     const draft = {
       id: form.id || '__draft__',
       name: form.name || 'Novo lugar',
@@ -251,13 +412,7 @@ export default function ManageAtlas() {
       draftMarkerRef.current = createPlaceMarker(draft, {
         selected: true,
         draggable: true,
-        onDragEnd: ({ lat: nextLat, lon: nextLon }) => {
-          setForm(current => current ? {
-            ...current,
-            lat: String(round6(nextLat)),
-            lon: String(round6(normalizeLon(nextLon))),
-          } : current)
-        },
+        onDragEnd,
       })
       draftMarkerRef.current.addTo(map)
     } else {
@@ -278,6 +433,10 @@ export default function ManageAtlas() {
   const filteredPlaces = useMemo(
     () => filterPlaces(places, { query }),
     [places, query]
+  )
+  const filteredLabels = useMemo(
+    () => filterLabels(labels, query),
+    [labels, query]
   )
 
   // ── Ações do formulário ──────────────────────────────────────────────────
@@ -317,36 +476,44 @@ export default function ManageAtlas() {
   async function handleSave(event) {
     event.preventDefault()
     if (!form) return
-    const payload = {
-      name: form.name,
-      type: form.type,
-      lat: form.lat,
-      lon: form.lon,
-      description: form.description,
-      image: form.image,
-      articleCode: form.articleCode,
-      articleId: form.articleId,
-      articleTitle: form.articleTitle,
-      tags: form.tags,
-    }
-    const check = validatePlace(payload)
+    const isLabel = form.kind === 'label'
+    const payload = isLabel
+      ? { text: form.text, size: form.size, color: form.color, lat: form.lat, lon: form.lon }
+      : {
+          name: form.name,
+          type: form.type,
+          lat: form.lat,
+          lon: form.lon,
+          description: form.description,
+          image: form.image,
+          articleCode: form.articleCode,
+          articleId: form.articleId,
+          articleTitle: form.articleTitle,
+          tags: form.tags,
+        }
+    const check = isLabel ? validateLabel(payload) : validatePlace(payload)
     if (!check.ok) { setErrors(check.errors); return }
 
     setSaving(true)
     setErrors({})
     try {
-      if (form.id) await updatePlace(form.id, payload)
+      if (isLabel) {
+        if (form.id) await updateLabel(form.id, payload)
+        else await createLabel(payload)
+      } else if (form.id) await updatePlace(form.id, payload)
       else await createPlace(payload)
       setForm(null)
       setPlacing(false)
-      setFlash('Pino salvo com sucesso.')
-      if (pinoParam) setSearchParams({}, { replace: true })
+      setFlash(isLabel ? 'Texto salvo com sucesso.' : 'Pino salvo com sucesso.')
+      if (pinoParam || textoParam) setSearchParams({}, { replace: true })
     } catch (error) {
       console.error(error)
       if (error?.code === 'permission-denied') {
         setErrors({ general: 'Sem permissão para salvar. Entre com a conta de administrador.' })
       } else {
-        setErrors(error.errors || { general: error.message || 'Erro ao salvar o pino.' })
+        setErrors(error.errors || {
+          general: error.message || (isLabel ? 'Erro ao salvar o texto.' : 'Erro ao salvar o pino.'),
+        })
       }
     } finally {
       setSaving(false)
@@ -355,19 +522,22 @@ export default function ManageAtlas() {
 
   async function handleDelete() {
     if (!form?.id) return
-    if (!window.confirm(`Excluir o pino "${form.name || 'sem nome'}"?`)) return
+    const isLabel = form.kind === 'label'
+    const name = isLabel ? form.text : form.name
+    if (!window.confirm(`Excluir ${isLabel ? 'o texto' : 'o pino'} "${name || 'sem nome'}"?`)) return
     setDeleting(true)
     try {
-      await deletePlace(form.id)
+      if (isLabel) await deleteLabel(form.id)
+      else await deletePlace(form.id)
       setForm(null)
       setPlacing(false)
-      setFlash('Pino excluído.')
-      if (pinoParam) setSearchParams({}, { replace: true })
+      setFlash(isLabel ? 'Texto excluído.' : 'Pino excluído.')
+      if (pinoParam || textoParam) setSearchParams({}, { replace: true })
     } catch (error) {
       console.error(error)
       alert(error?.code === 'permission-denied'
         ? 'Sem permissão para excluir. Entre com a conta de administrador.'
-        : 'Erro ao excluir o pino.')
+        : `Erro ao excluir ${isLabel ? 'o texto' : 'o pino'}.`)
     } finally {
       setDeleting(false)
     }
@@ -391,13 +561,16 @@ export default function ManageAtlas() {
               <Globe2 size={22} /> Gerir atlas
             </h1>
             <p className="mt-0.5 text-xs text-wiki-text-muted">
-              Crie pinos no globo de Valenmor e vincule artigos quando quiser.
+              Crie pinos e textos no globo de Valenmor e vincule artigos aos pinos quando quiser.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link to="/atlas" className="btn-wiki text-xs py-1.5">
               Ver atlas
             </Link>
+            <button type="button" onClick={openNewLabel} className="btn-wiki text-xs py-1.5">
+              <TextIcon size={13} /> Novo texto
+            </button>
             <button type="button" onClick={openNew} className="btn-primary text-xs py-1.5">
               <Plus size={13} /> Novo pino
             </button>
@@ -417,6 +590,25 @@ export default function ManageAtlas() {
               <div className="absolute inset-0 overflow-auto bg-[#04070d] p-3">
                 <div className="relative overflow-hidden rounded border border-white/10">
                   <img src={ATLAS_PREVIEW_URL} alt="Mapa de Valenmor" className="block w-full select-none" draggable={false} />
+                  {labels.map(label => {
+                    const pos = latLonToMercator(label.lat, label.lon)
+                    const size = getLabelSize(label.size)
+                    const color = getLabelColor(label.color)
+                    return (
+                      <span
+                        key={label.id}
+                        className="atlas-label-static pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 select-none"
+                        style={{
+                          left: `${pos.x * 100}%`,
+                          top: `${pos.y * 100}%`,
+                          fontSize: `${size?.px || 15}px`,
+                          '--label-color': color?.value || '#f4ecd8',
+                        }}
+                      >
+                        {label.text}
+                      </span>
+                    )
+                  })}
                   {places.map(place => {
                     const type = getPlaceType(place.type)
                     const pos = latLonToMercator(place.lat, place.lon)
@@ -445,7 +637,7 @@ export default function ManageAtlas() {
             {placing && !mapError && (
               <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
                 <div className="flex items-center gap-2 rounded-full border border-wiki-gold/50 bg-[#08111b]/95 px-3 py-1.5 text-[11px] font-medium text-wiki-gold shadow-lg">
-                  <Crosshair size={13} /> Clique no globo para posicionar o pino
+                  <Crosshair size={13} /> Clique no globo para posicionar {form?.kind === 'label' ? 'o texto' : 'o pino'}
                   <button type="button" onClick={() => setPlacing(false)} className="pointer-events-auto ml-1 rounded p-0.5 text-white/50 hover:bg-white/10 hover:text-white" aria-label="Cancelar posicionamento">
                     <X size={12} />
                   </button>
@@ -453,10 +645,10 @@ export default function ManageAtlas() {
               </div>
             )}
 
-            {!placing && !form && !loading && places.length === 0 && !mapError && (
+            {!placing && !form && !placesLoading && !labelsLoading && places.length === 0 && labels.length === 0 && !mapError && (
               <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-3">
                 <div className="rounded-full border border-white/10 bg-[#08111b]/85 px-3 py-1.5 text-[11px] text-white/60">
-                  Nenhum pino ainda — clique em “Novo pino”.
+                  Nenhum pino ou texto ainda — use “Novo pino” ou “Novo texto”.
                 </div>
               </div>
             )}
@@ -469,7 +661,9 @@ export default function ManageAtlas() {
                 <div className="flex items-center justify-between gap-2 border-b border-wiki-border pb-2">
                   <div className="min-w-0">
                     <h2 className="truncate font-sans text-sm font-bold text-wiki-charcoal">
-                      {form.id ? 'Editar pino' : 'Novo pino'}
+                      {form.kind === 'label'
+                        ? (form.id ? 'Editar texto' : 'Novo texto')
+                        : (form.id ? 'Editar pino' : 'Novo pino')}
                     </h2>
                     <p className="text-[10px] text-wiki-text-muted">
                       {form.id ? `ID ${form.id}` : 'Clique no globo para definir a posição.'}
@@ -484,20 +678,63 @@ export default function ManageAtlas() {
                   <p className="rounded border border-wiki-red/30 bg-wiki-red/10 px-2 py-1.5 text-xs text-wiki-red">{errors.general}</p>
                 )}
 
-                <div>
-                  <label className={labelClass} htmlFor="atlas-name">Nome *</label>
-                  <input id="atlas-name" type="text" value={form.name} onChange={e => update('name', e.target.value)} maxLength={120} placeholder="Ex.: Porto de Aurélia" className={inputClass} autoFocus />
-                  {errors.name && <p className={errorClass}>{errors.name}</p>}
-                </div>
+                {form.kind === 'label' ? (
+                  <>
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-label-text">Texto *</label>
+                      <input id="atlas-label-text" type="text" value={form.text} onChange={e => update('text', e.target.value)} maxLength={120} placeholder="Ex.: Mar de Vaha" className={inputClass} autoFocus />
+                      {errors.text && <p className={errorClass}>{errors.text}</p>}
+                    </div>
 
-                <div>
-                  <label className={labelClass} htmlFor="atlas-type">Tipo</label>
-                  <select id="atlas-type" value={form.type} onChange={e => update('type', e.target.value)} className={inputClass}>
-                    {PLACE_TYPES.map(type => (
-                      <option key={type.id} value={type.id}>{type.label}</option>
-                    ))}
-                  </select>
-                </div>
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-label-size">Tamanho</label>
+                      <select id="atlas-label-size" value={form.size} onChange={e => update('size', e.target.value)} className={inputClass}>
+                        {LABEL_SIZES.map(size => (
+                          <option key={size.id} value={size.id}>{size.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className={labelClass}>Cor</label>
+                      <div className="flex gap-1.5">
+                        {LABEL_COLORS.map(color => {
+                          const active = form.color === color.id
+                          return (
+                            <button
+                              key={color.id}
+                              type="button"
+                              onClick={() => update('color', color.id)}
+                              aria-pressed={active}
+                              title={color.label}
+                              className={`flex flex-1 items-center justify-center gap-1.5 rounded border px-2 py-1.5 text-xs transition-colors ${active ? 'border-wiki-teal bg-wiki-teal/10 font-semibold text-wiki-charcoal' : 'border-wiki-border text-wiki-text-muted hover:bg-wiki-silver/30'}`}
+                            >
+                              <span className="h-3 w-3 flex-shrink-0 rounded-full border border-black/25" style={{ background: color.value }} />
+                              {color.label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-name">Nome *</label>
+                      <input id="atlas-name" type="text" value={form.name} onChange={e => update('name', e.target.value)} maxLength={120} placeholder="Ex.: Porto de Aurélia" className={inputClass} autoFocus />
+                      {errors.name && <p className={errorClass}>{errors.name}</p>}
+                    </div>
+
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-type">Tipo</label>
+                      <select id="atlas-type" value={form.type} onChange={e => update('type', e.target.value)} className={inputClass}>
+                        {PLACE_TYPES.map(type => (
+                          <option key={type.id} value={type.id}>{type.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -516,92 +753,100 @@ export default function ManageAtlas() {
                   <Crosshair size={13} /> {placing ? 'Clique no globo...' : 'Escolher posição no globo'}
                 </button>
 
-                <div>
-                  <label className={labelClass} htmlFor="atlas-desc">Descrição</label>
-                  <textarea id="atlas-desc" rows={4} value={form.description} onChange={e => update('description', e.target.value)} maxLength={2000} placeholder="História, curiosidades, o que existe neste lugar..." className={`${inputClass} resize-y`} />
-                  {errors.description && <p className={errorClass}>{errors.description}</p>}
-                </div>
-
-                <div>
-                  <label className={labelClass} htmlFor="atlas-image">Imagem</label>
-                  <div className="flex gap-1.5">
-                    <input id="atlas-image" type="url" value={form.image} onChange={e => update('image', e.target.value)} placeholder="https://..." className={inputClass} />
-                    <label className={`btn-wiki flex-shrink-0 cursor-pointer text-xs py-1.5 ${uploading ? 'pointer-events-none opacity-50' : ''}`} title="Enviar imagem">
-                      {uploading ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
-                      <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleImageUpload} disabled={uploading} />
-                    </label>
+                {form.kind === 'label' ? (
+                  <p className="rounded border border-wiki-border bg-wiki-surface/60 px-2 py-1.5 text-[11px] leading-relaxed text-wiki-text-muted">
+                    O texto aparece no globo exatamente como você digitar. Arraste o texto no mapa para ajustar a posição.
+                  </p>
+                ) : (
+                  <>
+                  <div>
+                    <label className={labelClass} htmlFor="atlas-desc">Descrição</label>
+                    <textarea id="atlas-desc" rows={4} value={form.description} onChange={e => update('description', e.target.value)} maxLength={2000} placeholder="História, curiosidades, o que existe neste lugar..." className={`${inputClass} resize-y`} />
+                    {errors.description && <p className={errorClass}>{errors.description}</p>}
                   </div>
-                  {errors.image && <p className={errorClass}>{errors.image}</p>}
-                  {form.image && (
-                    <div className="relative mt-1.5 overflow-hidden rounded border border-wiki-border">
-                      <img src={form.image} alt="Prévia" className="h-24 w-full object-cover" />
-                      <button type="button" onClick={() => update('image', '')} className="absolute right-1 top-1 rounded bg-black/60 p-1 text-white hover:bg-black/80" title="Remover imagem">
-                        <X size={11} />
-                      </button>
-                    </div>
-                  )}
-                </div>
 
-                <div>
-                  <label className={labelClass}>Artigo vinculado (opcional)</label>
-                  {form.articleId ? (
-                    <div className="flex items-center gap-2 rounded border border-wiki-teal/40 bg-wiki-teal/5 px-2 py-1.5">
-                      <Link2 size={13} className="flex-shrink-0 text-wiki-teal" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs font-semibold text-wiki-charcoal">{form.articleTitle || form.articleCode || 'Artigo'}</div>
-                        <div className="truncate text-[10px] text-wiki-text-muted">{form.articleCode ? `[[${form.articleCode}]]` : `ID ${form.articleId}`}</div>
+                  <div>
+                    <label className={labelClass} htmlFor="atlas-image">Imagem</label>
+                    <div className="flex gap-1.5">
+                      <input id="atlas-image" type="url" value={form.image} onChange={e => update('image', e.target.value)} placeholder="https://..." className={inputClass} />
+                      <label className={`btn-wiki flex-shrink-0 cursor-pointer text-xs py-1.5 ${uploading ? 'pointer-events-none opacity-50' : ''}`} title="Enviar imagem">
+                        {uploading ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
+                        <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleImageUpload} disabled={uploading} />
+                      </label>
+                    </div>
+                    {errors.image && <p className={errorClass}>{errors.image}</p>}
+                    {form.image && (
+                      <div className="relative mt-1.5 overflow-hidden rounded border border-wiki-border">
+                        <img src={form.image} alt="Prévia" className="h-24 w-full object-cover" />
+                        <button type="button" onClick={() => update('image', '')} className="absolute right-1 top-1 rounded bg-black/60 p-1 text-white hover:bg-black/80" title="Remover imagem">
+                          <X size={11} />
+                        </button>
                       </div>
-                      <button type="button" onClick={() => setForm(current => ({ ...current, articleCode: '', articleId: '', articleTitle: '' }))} className="rounded p-0.5 text-wiki-text-muted hover:bg-wiki-red/10 hover:text-wiki-red" title="Remover vínculo">
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="relative">
-                      <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-wiki-text-muted" />
-                      <input
-                        type="text"
-                        value={articleQuery}
-                        onChange={e => { setArticleQuery(e.target.value); setArticleOpen(true) }}
-                        onFocus={() => setArticleOpen(true)}
-                        onBlur={() => setTimeout(() => setArticleOpen(false), 150)}
-                        placeholder="Buscar artigo publicado..."
-                        className={`${inputClass} pl-7`}
-                      />
-                      {articleOpen && articleQuery.trim() && (
-                        <ul className="absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded border border-wiki-border bg-wiki-surface shadow-lg">
-                          {articleMatches.length === 0 ? (
-                            <li className="px-2 py-1.5 text-xs italic text-wiki-text-muted">Nenhum artigo encontrado.</li>
-                          ) : articleMatches.map(article => (
-                            <li key={article.id}>
-                              <button
-                                type="button"
-                                onMouseDown={e => e.preventDefault()}
-                                onClick={() => pickArticle(article)}
-                                className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-xs text-wiki-text hover:bg-wiki-teal/10"
-                              >
-                                <Link2 size={11} className="flex-shrink-0 text-wiki-teal" />
-                                <span className="truncate">{article.title}</span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-                  <p className="mt-1 text-[10px] text-wiki-text-muted">O pino funciona sem artigo; o vínculo pode ser feito depois.</p>
-                </div>
+                    )}
+                  </div>
 
-                <div>
-                  <label className={labelClass} htmlFor="atlas-tags">Tags</label>
-                  <input id="atlas-tags" type="text" value={form.tags} onChange={e => update('tags', e.target.value)} placeholder="porto, comércio, capital" className={inputClass} />
-                  <p className="mt-0.5 text-[10px] text-wiki-text-muted">Separe por vírgulas. Até 8 tags.</p>
-                  {errors.tags && <p className={errorClass}>{errors.tags}</p>}
-                </div>
+                  <div>
+                    <label className={labelClass}>Artigo vinculado (opcional)</label>
+                    {form.articleId ? (
+                      <div className="flex items-center gap-2 rounded border border-wiki-teal/40 bg-wiki-teal/5 px-2 py-1.5">
+                        <Link2 size={13} className="flex-shrink-0 text-wiki-teal" />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-semibold text-wiki-charcoal">{form.articleTitle || form.articleCode || 'Artigo'}</div>
+                          <div className="truncate text-[10px] text-wiki-text-muted">{form.articleCode ? `[[${form.articleCode}]]` : `ID ${form.articleId}`}</div>
+                        </div>
+                        <button type="button" onClick={() => setForm(current => ({ ...current, articleCode: '', articleId: '', articleTitle: '' }))} className="rounded p-0.5 text-wiki-text-muted hover:bg-wiki-red/10 hover:text-wiki-red" title="Remover vínculo">
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="relative">
+                        <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-wiki-text-muted" />
+                        <input
+                          type="text"
+                          value={articleQuery}
+                          onChange={e => { setArticleQuery(e.target.value); setArticleOpen(true) }}
+                          onFocus={() => setArticleOpen(true)}
+                          onBlur={() => setTimeout(() => setArticleOpen(false), 150)}
+                          placeholder="Buscar artigo publicado..."
+                          className={`${inputClass} pl-7`}
+                        />
+                        {articleOpen && articleQuery.trim() && (
+                          <ul className="absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded border border-wiki-border bg-wiki-surface shadow-lg">
+                            {articleMatches.length === 0 ? (
+                              <li className="px-2 py-1.5 text-xs italic text-wiki-text-muted">Nenhum artigo encontrado.</li>
+                            ) : articleMatches.map(article => (
+                              <li key={article.id}>
+                                <button
+                                  type="button"
+                                  onMouseDown={e => e.preventDefault()}
+                                  onClick={() => pickArticle(article)}
+                                  className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-xs text-wiki-text hover:bg-wiki-teal/10"
+                                >
+                                  <Link2 size={11} className="flex-shrink-0 text-wiki-teal" />
+                                  <span className="truncate">{article.title}</span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                    <p className="mt-1 text-[10px] text-wiki-text-muted">O pino funciona sem artigo; o vínculo pode ser feito depois.</p>
+                  </div>
+
+                  <div>
+                    <label className={labelClass} htmlFor="atlas-tags">Tags</label>
+                    <input id="atlas-tags" type="text" value={form.tags} onChange={e => update('tags', e.target.value)} placeholder="porto, comércio, capital" className={inputClass} />
+                    <p className="mt-0.5 text-[10px] text-wiki-text-muted">Separe por vírgulas. Até 8 tags.</p>
+                    {errors.tags && <p className={errorClass}>{errors.tags}</p>}
+                  </div>
+                  </>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2 border-t border-wiki-border pt-3">
                   <button type="submit" disabled={saving} className="btn-primary text-xs py-1.5 disabled:opacity-50">
                     {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
-                    {saving ? 'Salvando...' : 'Salvar pino'}
+                    {saving ? 'Salvando...' : (form.kind === 'label' ? 'Salvar texto' : 'Salvar pino')}
                   </button>
                   <button type="button" onClick={closeForm} className="btn-wiki text-xs py-1.5">Cancelar</button>
                   {form.id && (
@@ -613,6 +858,22 @@ export default function ManageAtlas() {
               </form>
             ) : (
               <div className="rounded border border-wiki-border bg-wiki-bg-sidebar">
+                <div className="grid grid-cols-2 border-b border-wiki-border text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => { setListTab('places'); setQuery('') }}
+                    className={`flex items-center justify-center gap-1.5 px-2 py-2 transition-colors ${listTab === 'places' ? 'bg-wiki-teal/10 text-wiki-teal' : 'text-wiki-text-muted hover:bg-wiki-silver/30 hover:text-wiki-charcoal'}`}
+                  >
+                    <MapPin size={13} /> Pinos ({places.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setListTab('labels'); setQuery('') }}
+                    className={`flex items-center justify-center gap-1.5 border-l border-wiki-border px-2 py-2 transition-colors ${listTab === 'labels' ? 'bg-wiki-teal/10 text-wiki-teal' : 'text-wiki-text-muted hover:bg-wiki-silver/30 hover:text-wiki-charcoal'}`}
+                  >
+                    <TextIcon size={13} /> Textos ({labels.length})
+                  </button>
+                </div>
                 <div className="border-b border-wiki-border p-2.5">
                   <div className="relative">
                     <Search size={13} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-wiki-text-muted" />
@@ -620,7 +881,7 @@ export default function ManageAtlas() {
                       type="text"
                       value={query}
                       onChange={e => setQuery(e.target.value)}
-                      placeholder="Buscar pino cadastrado..."
+                      placeholder={listTab === 'labels' ? 'Buscar texto do mapa...' : 'Buscar pino cadastrado...'}
                       className={`${inputClass} pl-7`}
                     />
                     {query && (
@@ -630,11 +891,50 @@ export default function ManageAtlas() {
                     )}
                   </div>
                   <p className="mt-1.5 text-[10px] text-wiki-text-muted">
-                    {filteredPlaces.length} de {places.length} {places.length === 1 ? 'pino' : 'pinos'}
+                    {listTab === 'labels'
+                      ? `${filteredLabels.length} de ${labels.length} ${labels.length === 1 ? 'texto' : 'textos'}`
+                      : `${filteredPlaces.length} de ${places.length} ${places.length === 1 ? 'pino' : 'pinos'}`}
                   </p>
                 </div>
 
-                {loading ? (
+                {listTab === 'labels' ? (
+                  labelsLoading ? (
+                    <div className="flex items-center gap-2 p-3 text-xs text-wiki-text-muted">
+                      <Loader2 size={13} className="animate-spin" /> Carregando textos...
+                    </div>
+                  ) : filteredLabels.length === 0 ? (
+                    <div className="p-3 text-xs italic text-wiki-text-muted">
+                      {labels.length === 0 ? 'Nenhum texto cadastrado ainda.' : 'Nenhum texto encontrado.'}
+                    </div>
+                  ) : (
+                    <ul className="max-h-[calc(100vh-22rem)] divide-y divide-wiki-border/60 overflow-y-auto">
+                      {filteredLabels.map(label => {
+                        const size = getLabelSize(label.size)
+                        const color = getLabelColor(label.color)
+                        return (
+                          <li key={label.id}>
+                            <div className="flex items-start gap-2 px-2.5 py-2 hover:bg-wiki-silver/20">
+                              <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded bg-wiki-gold/10" style={{ color: color?.value || '#8a8a8a' }}>
+                                <TextIcon size={14} />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <button type="button" onClick={() => openLabel(label)} className="block max-w-full truncate text-left font-serif text-xs font-bold text-wiki-charcoal hover:text-wiki-teal" title={label.text}>
+                                  {label.text}
+                                </button>
+                                <div className="truncate text-[10px] text-wiki-text-muted">
+                                  {size?.label || 'Médio'} · {formatCoordinates(label.lat, label.lon, 1)}
+                                </div>
+                              </div>
+                              <button type="button" onClick={() => openLabel(label)} className="rounded p-1 text-wiki-text-muted hover:bg-wiki-teal/10 hover:text-wiki-teal" title="Editar texto">
+                                <Pencil size={12} />
+                              </button>
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )
+                ) : placesLoading ? (
                   <div className="flex items-center gap-2 p-3 text-xs text-wiki-text-muted">
                     <Loader2 size={13} className="animate-spin" /> Carregando pinos...
                   </div>
@@ -643,7 +943,7 @@ export default function ManageAtlas() {
                     {places.length === 0 ? 'Nenhum pino cadastrado ainda.' : 'Nenhum pino encontrado.'}
                   </div>
                 ) : (
-                  <ul className="max-h-[calc(100vh-20rem)] divide-y divide-wiki-border/60 overflow-y-auto">
+                  <ul className="max-h-[calc(100vh-22rem)] divide-y divide-wiki-border/60 overflow-y-auto">
                     {filteredPlaces.map(place => {
                       const type = getPlaceType(place.type)
                       return (

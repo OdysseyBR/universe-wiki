@@ -203,6 +203,70 @@ export function validatePlace(data = {}) {
   return { ok: Object.keys(errors).length === 0, errors, value }
 }
 
+// ─── Textos do mapa (labels) ────────────────────────────────────────────────
+// Textos livres posicionados no globo (nomes de regiões, mares, desertos...).
+// Diferente dos pinos, não têm card, artigo vinculado nem entram na lista
+// pública: são tipografia do mapa.
+
+export const LABEL_SIZES = [
+  { id: 'small',  label: 'Pequeno', px: 11 },
+  { id: 'medium', label: 'Médio',   px: 15 },
+  { id: 'large',  label: 'Grande',  px: 21 },
+]
+
+export const LABEL_SIZE_IDS = LABEL_SIZES.map(s => s.id)
+
+export function getLabelSize(id) {
+  return LABEL_SIZES.find(s => s.id === id) || null
+}
+
+export function normalizeLabelSize(id) {
+  return getLabelSize(id) ? id : 'medium'
+}
+
+export const LABEL_COLORS = [
+  { id: 'claro',   label: 'Claro',   value: '#f4ecd8' },
+  { id: 'dourado', label: 'Dourado', value: '#e8c45c' },
+  { id: 'azul',    label: 'Azul',    value: '#a6d8f0' },
+]
+
+export const LABEL_COLOR_IDS = LABEL_COLORS.map(c => c.id)
+
+export function getLabelColor(id) {
+  return LABEL_COLORS.find(c => c.id === id) || null
+}
+
+export function normalizeLabelColor(id) {
+  return getLabelColor(id) ? id : 'claro'
+}
+
+const LABEL_TEXT_MAX = 120
+
+export function normalizeLabel(data = {}) {
+  return {
+    text: String(data.text ?? '').trim(),
+    size: normalizeLabelSize(data.size),
+    color: normalizeLabelColor(data.color),
+    lat: toFiniteNumber(data.lat),
+    lon: normalizeLon(data.lon),
+  }
+}
+
+// Valida e devolve o texto já normalizado. `errors` é indexado por campo.
+export function validateLabel(data = {}) {
+  const value = normalizeLabel(data)
+  const rawLon = toFiniteNumber(data.lon)
+  const errors = {}
+
+  if (!value.text) errors.text = 'Informe o texto.'
+  else if (value.text.length > LABEL_TEXT_MAX) errors.text = `O texto deve ter no máximo ${LABEL_TEXT_MAX} caracteres.`
+
+  if (!isAtlasLatitude(value.lat)) errors.lat = 'A latitude deve ficar entre -85,05 e 85,05 (limite do globo).'
+  if (!isValidLongitude(rawLon)) errors.lon = 'A longitude deve ficar entre -180 e 180.'
+
+  return { ok: Object.keys(errors).length === 0, errors, value }
+}
+
 // ─── Busca e filtros ────────────────────────────────────────────────────────
 
 // Devolve a pontuação (maior = mais relevante) ou null quando não casa.
@@ -256,4 +320,20 @@ export function countPlacesByType(places) {
     counts[id] += 1
   }
   return counts
+}
+
+// ─── Busca de textos do mapa (editor) ───────────────────────────────────────
+
+// Busca por texto sem diferenciar acentos/caixa; todos os termos precisam
+// casar. Sem consulta, devolve em ordem alfabética (pt-BR).
+export function filterLabels(labels, query = '') {
+  const terms = normalizeText(query).split(' ').filter(Boolean)
+  const list = []
+  for (const label of labels || []) {
+    const text = normalizeText(label?.text)
+    if (terms.every(term => text.includes(term))) list.push(label)
+  }
+  return list.sort((a, b) =>
+    String(a?.text || '').localeCompare(String(b?.text || ''), 'pt-BR')
+  )
 }
