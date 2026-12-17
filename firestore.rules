@@ -25,6 +25,16 @@ service cloud.firestore {
       allow read: if true;
       allow write: if request.auth != null && request.auth.token.email == "dev.lucas.rafael@gmail.com";
     }
+    // Atlas de Valenmor: configurações (doc atlas) e pinos (places).
+    // Leitura pública; criação, edição e exclusão apenas pelo admin.
+    match /atlas/{atlasId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.token.email == "dev.lucas.rafael@gmail.com";
+    }
+    match /places/{placeId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.token.email == "dev.lucas.rafael@gmail.com";
+    }
     // Relatos de erros/sugestões (leitores):
     // - qualquer pessoa pode CRIAR um relato com validação estrita;
     // - ler, alterar (nota/status) e apagar é só com o admin.

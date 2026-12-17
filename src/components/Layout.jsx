@@ -9,7 +9,7 @@ import CommandPalette from './CommandPalette'
 import {
   Search, Plus, LogOut, LogIn, Menu, X, User, Settings, Sun, Moon,
   Shuffle, ListTree, Clock, History, Map as MapIcon, BookOpen, Info,
-  FileText, Network, Flag, Sparkles,
+  FileText, Network, Flag, Sparkles, Globe2,
 } from 'lucide-react'
 
 const navItem = 'flex items-center gap-2 px-2 py-1.5 text-sm text-wiki-link hover:bg-wiki-silver/40 rounded transition-colors'
@@ -229,6 +229,11 @@ export default function Layout() {
                   </Link>
                 </li>
                 <li>
+                  <Link to="/atlas" onClick={() => setSidebarOpen(false)} className={navItem}>
+                    <Globe2 size={13} /> Atlas de Valenmor
+                  </Link>
+                </li>
+                <li>
                   <Link to="/maps" onClick={() => setSidebarOpen(false)} className={navItem}>
                     <MapIcon size={13} /> Mapas
                   </Link>
@@ -306,6 +311,11 @@ export default function Layout() {
                     </Link>
                   </li>
                   <li>
+                    <Link to="/manage-atlas" onClick={() => setSidebarOpen(false)} className={navItem + ' !text-wiki-teal font-medium'}>
+                      <Globe2 size={13} /> Gerir atlas
+                    </Link>
+                  </li>
+                  <li>
                     <Link to="/manage-maps" onClick={() => setSidebarOpen(false)} className={navItem + ' !text-wiki-teal font-medium'}>
                       <MapIcon size={13} /> Gerir mapas
                     </Link>
@@ -348,6 +358,7 @@ export default function Layout() {
           <Link to="/about" className="hover:underline">Sobre a Wiki</Link>
           <Link to="/glossary" className="hover:underline">Glossário</Link>
           <Link to="/timeline" className="hover:underline">Linha do tempo</Link>
+          <Link to="/atlas" className="hover:underline">Atlas</Link>
           <Link to="/maps" className="hover:underline">Mapas</Link>
           <Link to="/special/all" className="hover:underline">Todas as páginas</Link>
         </div>

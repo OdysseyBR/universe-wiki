@@ -35,8 +35,8 @@ export default async function handler(req, res) {
         changefreq: 'weekly',
         priority: '0.8',
       })),
-      ...['/timeline', '/maps', '/glossary', '/special/all', '/about'].map(path =>
-        urlEntry(`${SITE_URL}${path}`, { changefreq: 'weekly', priority: '0.5' })
+      ...['/atlas', '/timeline', '/maps', '/glossary', '/special/all', '/about'].map(path =>
+        urlEntry(`${SITE_URL}${path}`, { changefreq: 'weekly', priority: path === '/atlas' ? '0.7' : '0.5' })
       ),
       ...articles.map(a => urlEntry(`${SITE_URL}/article/${a.id}`, {
         lastmod: iso(a.updatedAt) || iso(a.createdAt) || undefined,

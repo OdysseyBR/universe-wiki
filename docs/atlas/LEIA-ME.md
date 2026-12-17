@@ -1,0 +1,89 @@
+# Textura do globo de Valenmor — guia de produção
+
+Arquivos desta pasta:
+
+| Arquivo | Para que serve |
+| --- | --- |
+| `template-textura-8192x4096.png` | **Overlay transparente** com a grade de referência. Abra no Photoshop como camada por cima da sua arte. |
+| `template-textura-preview.png` | Prévia 2048×1024 do overlay sobre um fundo pergaminho. |
+| `template-guia.png` | Folha de referência 2560×1600 com título, prévia e instruções. |
+| `../../scripts/make-atlas-template.ps1` | Script que gera os três arquivos (PowerShell + System.Drawing). |
+
+## Ficha técnica
+
+| Item | Valor |
+| --- | --- |
+| Projeção | Equiretangular (plate carrée), proporção **2:1** |
+| Master | **8192 × 4096 px**, sRGB, 8 bits/canal, sem transparência na arte final |
+| Versão web | **4096 × 2048 px** (MVP), JPG 85–90 ou WebP |
+| Longitude | x = 0 → −180° · x = W/2 → 0° · x = W → +180° |
+| Latitude | y = 0 → +90° · y = H/2 → 0° (Equador) · y = H → −90° |
+| Escala | 8192: **22,76 px/grau** · 4096: **11,38 px/grau** |
+| Equador | y = **2048** (8192) · y = **1024** (4096) |
+| Meridiano central | x = **4096** (8192) · x = **2048** (4096) |
+| Trópicos (±23,44°) | y ≈ **1514** e **2582** (8192) |
+| Círculos polares (±66,56°) | y ≈ **533** e **3563** (8192) |
+| Costura | borda esquerda e direita precisam casar perfeitamente |
+| Polos | evitar detalhes acima de ±75°; topo/base viram um ponto no globo |
+| Texto na arte | **nenhum** rótulo, nome, ícone, rosa dos ventos, escala ou legenda |
+
+### Fórmulas
+
+- `x = (longitude + 180) / 360 × largura`
+- `y = (90 − latitude) / 180 × altura`
+
+Exemplos em 8192×4096:
+
+| Longitude | x | Latitude | y |
+| --- | ---: | --- | ---: |
+| −180° | 0 | +90° | 0 |
+| −90° | 2048 | +66,56° | 533 |
+| 0° | 4096 | +23,44° | 1514 |
+| +90° | 6144 | 0° | 2048 |
+| +180° | 8192 | −23,44° | 2582 |
+| | | −66,56° | 3563 |
+| | | −90° | 4096 |
+
+## Como usar no Photoshop
+
+1. Abra sua arte em **8192 × 4096 px** (ou 4096 × 2048 px).
+2. `Arquivo → Incorporar` (ou arraste) o `template-textura-8192x4096.png` como camada superior.
+3. Deixe a camada com **opacidade 30–50%** enquanto pinta; ela é só referência.
+4. Use as linhas para posicionar continentes, climas e pontos de interesse.
+5. **Oculte a camada do template antes de exportar.** Ela não faz parte da textura final.
+6. Exporte a arte final como JPG (qualidade 85–90) ou PNG. Para o site, o ideal é subir também uma versão 4096×2048.
+
+### Teste da costura
+
+A borda esquerda (x=0, −180°) e a direita (x=8192, +180°) serão o mesmo ponto no globo.
+
+1. No Photoshop: `Filtro → Outros → Deslocar`.
+2. Deslocamento horizontal de **4096 px** (metade da largura) e vertical **0**, com **Repetir bordas**.
+3. Corrija qualquer emenda visível no meio da imagem.
+4. Desfaça o deslocamento (ou aplique o inverso) antes de continuar.
+
+### Cuidados de arte
+
+- Estilo pergaminho envelhecido, coerente com a wiki; costa nítida e continentes contrastados com o oceano.
+- **Sem iluminação direcional forte** — o globo terá iluminação/atmosfera próprias depois.
+- **Sem nomes em inglês ou português "queimados"** na arte: todos os rótulos virão dos pinos/dados, em português e nítidos em qualquer zoom.
+- A faixa avermelhada do template (acima de +75° e abaixo de −75°) é uma zona de distorção extrema; evite formas reconhecíveis ali. Use gelo/oceano suave.
+- Deixe a **costura em mar aberto** e o **meridiano central (x=4096)** passando pelo continente principal, para o globo abrir numa vista bonita.
+
+### Layout sugerido
+
+Baseado no mapa atual, mas você pode ajustar:
+
+- **Smaller Earth** a oeste: ~−140° a −70°.
+- **Larger Land** no centro: ~−40° a +45° (o globo abre mostrando esse continente).
+- **Middle Land** a leste: ~+55° a +135°.
+- **Frozen Lands** suavemente nos extremos norte/sul.
+- **Costura (±180°)** em mar aberto, no Grande Oceano.
+
+## Regerar o template
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/make-atlas-template.ps1
+```
+
+O script não tem dependências externas além do .NET/System.Drawing do Windows.

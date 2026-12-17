@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/Layout'
 import Home from './pages/Home'
@@ -28,10 +29,26 @@ import Glossary from './pages/Glossary'
 import NotFound from './pages/NotFound'
 import { useAuth } from './contexts/AuthContext'
 
+// O Atlas carrega o MapLibre só quando a rota é aberta (bundle principal menor).
+const Atlas = lazy(() => import('./pages/Atlas'))
+const ManageAtlas = lazy(() => import('./pages/ManageAtlas'))
+
 function ProtectedRoute({ children }) {
   const { isAdmin, loading } = useAuth()
   if (loading) return null
   return isAdmin ? children : <Navigate to="/" replace />
+}
+
+function AtlasSuspense({ children }) {
+  return (
+    <Suspense fallback={
+      <div className="flex h-[60vh] items-center justify-center text-sm text-wiki-text-muted">
+        Carregando o atlas...
+      </div>
+    }>
+      {children}
+    </Suspense>
+  )
 }
 
 export default function App() {
@@ -58,8 +75,9 @@ export default function App() {
         <Route path="special/drafts" element={<ProtectedRoute><Drafts /></ProtectedRoute>} />
         <Route path="special/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
 
-        {/* Linha do tempo, mapas, glossário e sobre */}
+        {/* Linha do tempo, atlas, mapas, glossário e sobre */}
         <Route path="timeline" element={<Timeline />} />
+        <Route path="atlas" element={<AtlasSuspense><Atlas /></AtlasSuspense>} />
         <Route path="maps" element={<MapsList />} />
         <Route path="maps/:id" element={<MapView />} />
         <Route path="glossary" element={<Glossary />} />
@@ -68,6 +86,7 @@ export default function App() {
         {/* Admin */}
         <Route path="manage-categories" element={<ProtectedRoute><ManageCategories /></ProtectedRoute>} />
         <Route path="manage-universes" element={<ProtectedRoute><ManageUniverses /></ProtectedRoute>} />
+        <Route path="manage-atlas" element={<ProtectedRoute><AtlasSuspense><ManageAtlas /></AtlasSuspense></ProtectedRoute>} />
         <Route path="manage-maps" element={<ProtectedRoute><ManageMaps /></ProtectedRoute>} />
         <Route path="manage-maps/new" element={<ProtectedRoute><MapEditor /></ProtectedRoute>} />
         <Route path="manage-maps/:id" element={<ProtectedRoute><MapEditor /></ProtectedRoute>} />
