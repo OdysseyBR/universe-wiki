@@ -18,22 +18,46 @@ export const ATLAS_WEB_HEIGHT = 2048
 // Limite da projeção Web Mercator usada pelo MapLibre/globo.
 export const MERCATOR_MAX_LAT = 85.0511287798
 
+// ─── Zoom do Atlas ──────────────────────────────────────────────────────────
+// O zoom é o eixo central do atlas (ver shared/atlasLod.js): cada pino/texto
+// tem um zoom mínimo para aparecer. `minZoom` é opcional e, quando ausente,
+// usa o padrão do tipo/tamanho do item.
+export const ATLAS_MIN_ZOOM = 0.65
+export const ATLAS_INITIAL_ZOOM = 1.45
+export const ATLAS_MAX_ZOOM = 7
+
+// Devolve o zoom manual (arredondado em décimos) ou null para "automático".
+export function normalizeMinZoom(value) {
+  if (value === '' || value === null || value === undefined) return null
+  const n = toFiniteNumber(value)
+  if (!Number.isFinite(n)) return null
+  const clamped = Math.max(ATLAS_MIN_ZOOM, Math.min(ATLAS_MAX_ZOOM, n))
+  return Math.round(clamped * 10) / 10
+}
+
+export function isValidAtlasMinZoom(value) {
+  const n = toFiniteNumber(value)
+  return Number.isFinite(n) && n >= ATLAS_MIN_ZOOM && n <= ATLAS_MAX_ZOOM
+}
+
 // ─── Tipos de pino ──────────────────────────────────────────────────────────
 // `icon` é a CHAVE do ícone lucide (o módulo continua puro, sem JSX).
 // A ordem aqui é a ordem dos filtros e da legenda no site.
+// `minZoom` é o zoom padrão para o pino aparecer; `rank` desempata colisões
+// entre pinos com o mesmo zoom mínimo (maior aparece primeiro).
 
 export const PLACE_TYPES = [
-  { id: 'continente', label: 'Continente/Região', short: 'Continente', icon: 'Globe2',   color: '#c9a15c' },
-  { id: 'reino',      label: 'Reino/Nação',       short: 'Reino',      icon: 'Crown',    color: '#e0b52c' },
-  { id: 'cidade',     label: 'Cidade',            short: 'Cidade',     icon: 'Building2',color: '#e86a4a' },
-  { id: 'vila',       label: 'Vila/Assentamento', short: 'Vila',       icon: 'Home',     color: '#f2a65a' },
-  { id: 'fortaleza',  label: 'Fortaleza/Castelo', short: 'Fortaleza',  icon: 'Castle',   color: '#aab6c4' },
-  { id: 'floresta',   label: 'Floresta',          short: 'Floresta',   icon: 'Trees',    color: '#4fae6a' },
-  { id: 'montanha',   label: 'Montanha/Serra',    short: 'Montanha',   icon: 'Mountain', color: '#b7c4cf' },
-  { id: 'rio',        label: 'Rio/Lago/Mar',      short: 'Água',       icon: 'Waves',    color: '#4fb3d9' },
-  { id: 'ilha',       label: 'Ilha',              short: 'Ilha',       icon: 'Palmtree', color: '#37c2a5' },
-  { id: 'ruina',      label: 'Ruína/Templo',      short: 'Ruína',      icon: 'Landmark', color: '#b07cc6' },
-  { id: 'outro',      label: 'Outro',             short: 'Outro',      icon: 'MapPin',   color: '#d8d8d8' },
+  { id: 'continente', label: 'Continente/Região', short: 'Continente', icon: 'Globe2',   color: '#c9a15c', minZoom: 1.8, rank: 100 },
+  { id: 'reino',      label: 'Reino/Nação',       short: 'Reino',      icon: 'Crown',    color: '#e0b52c', minZoom: 1.8, rank: 90 },
+  { id: 'cidade',     label: 'Cidade',            short: 'Cidade',     icon: 'Building2',color: '#e86a4a', minZoom: 2.8, rank: 70 },
+  { id: 'vila',       label: 'Vila/Assentamento', short: 'Vila',       icon: 'Home',     color: '#f2a65a', minZoom: 3.8, rank: 40 },
+  { id: 'fortaleza',  label: 'Fortaleza/Castelo', short: 'Fortaleza',  icon: 'Castle',   color: '#aab6c4', minZoom: 2.8, rank: 65 },
+  { id: 'floresta',   label: 'Floresta',          short: 'Floresta',   icon: 'Trees',    color: '#4fae6a', minZoom: 2.8, rank: 55 },
+  { id: 'montanha',   label: 'Montanha/Serra',    short: 'Montanha',   icon: 'Mountain', color: '#b7c4cf', minZoom: 2.8, rank: 55 },
+  { id: 'rio',        label: 'Rio/Lago/Mar',      short: 'Água',       icon: 'Waves',    color: '#4fb3d9', minZoom: 2.8, rank: 50 },
+  { id: 'ilha',       label: 'Ilha',              short: 'Ilha',       icon: 'Palmtree', color: '#37c2a5', minZoom: 2.8, rank: 50 },
+  { id: 'ruina',      label: 'Ruína/Templo',      short: 'Ruína',      icon: 'Landmark', color: '#b07cc6', minZoom: 3.8, rank: 35 },
+  { id: 'outro',      label: 'Outro',             short: 'Outro',      icon: 'MapPin',   color: '#d8d8d8', minZoom: 3.8, rank: 10 },
 ]
 
 export const PLACE_TYPE_IDS = PLACE_TYPES.map(t => t.id)
@@ -170,6 +194,7 @@ export function normalizePlace(data = {}) {
     articleId: String(data.articleId ?? '').trim(),
     articleTitle: String(data.articleTitle ?? '').trim(),
     tags: normalizeTags(data.tags),
+    minZoom: normalizeMinZoom(data.minZoom),
   }
 }
 
@@ -200,7 +225,19 @@ export function validatePlace(data = {}) {
   if (value.tags.length > TAGS_MAX) errors.tags = `Use no máximo ${TAGS_MAX} tags.`
   else if (value.tags.some(t => t.length > TAG_MAX)) errors.tags = `Cada tag deve ter no máximo ${TAG_MAX} caracteres.`
 
+  if (hasMinZoom(data.minZoom) && !isValidAtlasMinZoom(data.minZoom)) {
+    errors.minZoom = `O zoom mínimo deve ficar entre ${formatZoomLimit(ATLAS_MIN_ZOOM)} e ${ATLAS_MAX_ZOOM}.`
+  }
+
   return { ok: Object.keys(errors).length === 0, errors, value }
+}
+
+function hasMinZoom(value) {
+  return value !== '' && value !== null && value !== undefined
+}
+
+function formatZoomLimit(value) {
+  return String(value).replace('.', ',')
 }
 
 // ─── Textos do mapa (labels) ────────────────────────────────────────────────
@@ -209,9 +246,9 @@ export function validatePlace(data = {}) {
 // pública: são tipografia do mapa.
 
 export const LABEL_SIZES = [
-  { id: 'small',  label: 'Pequeno', px: 11 },
-  { id: 'medium', label: 'Médio',   px: 15 },
-  { id: 'large',  label: 'Grande',  px: 21 },
+  { id: 'small',  label: 'Pequeno', px: 11, minZoom: 3.2 },
+  { id: 'medium', label: 'Médio',   px: 15, minZoom: 2.4 },
+  { id: 'large',  label: 'Grande',  px: 21, minZoom: 1.6 },
 ]
 
 export const LABEL_SIZE_IDS = LABEL_SIZES.map(s => s.id)
@@ -249,6 +286,7 @@ export function normalizeLabel(data = {}) {
     color: normalizeLabelColor(data.color),
     lat: toFiniteNumber(data.lat),
     lon: normalizeLon(data.lon),
+    minZoom: normalizeMinZoom(data.minZoom),
   }
 }
 
@@ -263,6 +301,10 @@ export function validateLabel(data = {}) {
 
   if (!isAtlasLatitude(value.lat)) errors.lat = 'A latitude deve ficar entre -85,05 e 85,05 (limite do globo).'
   if (!isValidLongitude(rawLon)) errors.lon = 'A longitude deve ficar entre -180 e 180.'
+
+  if (hasMinZoom(data.minZoom) && !isValidAtlasMinZoom(data.minZoom)) {
+    errors.minZoom = `O zoom mínimo deve ficar entre ${formatZoomLimit(ATLAS_MIN_ZOOM)} e ${ATLAS_MAX_ZOOM}.`
+  }
 
   return { ok: Object.keys(errors).length === 0, errors, value }
 }

@@ -250,12 +250,20 @@
     line-height: 1;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform 0.12s ease;
+    transition: transform 0.12s ease, opacity 0.15s ease, visibility 0s linear 0s;
   }
   .atlas-pin:hover { transform: translateY(-2px); }
   .atlas-pin.is-selected { z-index: 10; }
   /* Pino atrás do globo (MapLibre aplica opacityWhenCovered: 0). */
   .atlas-pin.maplibregl-marker-covered { pointer-events: none; }
+  /* Escondido pelo zoom/anti-colisão (shared/atlasLod.js). */
+  .atlas-pin.is-lod-hidden,
+  .atlas-label.is-lod-hidden {
+    opacity: 0 !important;
+    visibility: hidden;
+    pointer-events: none !important;
+    transition: opacity 0.15s ease, visibility 0s linear 0.15s;
+  }
 
   .atlas-pin-label {
     max-width: 170px;
@@ -344,6 +352,7 @@
     pointer-events: none;
     z-index: 1;
     -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.15s ease, visibility 0s linear 0s;
   }
   .atlas-label.is-interactive {
     pointer-events: auto;

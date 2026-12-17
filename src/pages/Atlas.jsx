@@ -10,12 +10,14 @@ import { useAuth } from '../contexts/AuthContext'
 import { subscribePlaces, subscribeLabels } from '../lib/atlas'
 import {
   createAtlasMap, createPlaceMarker, createLabelMarker,
-  updatePlaceMarker, updateLabelMarker, supportsWebGL, ATLAS_PREVIEW_URL,
+  updatePlaceMarker, updateLabelMarker, applyAtlasLod, onMapMove,
+  supportsWebGL, ATLAS_PREVIEW_URL,
 } from '../lib/atlasMap'
 import {
-  PLACE_TYPES, PLACE_TYPE_IDS, getPlaceType, getLabelSize, getLabelColor,
+  ATLAS_INITIAL_ZOOM, PLACE_TYPES, PLACE_TYPE_IDS, getPlaceType, getLabelSize, getLabelColor,
   formatCoordinates, filterPlaces, countPlacesByType, latLonToMercator,
 } from '../../shared/geo'
+import { ATLAS_FOCUS_ZOOM, getZoomBand, formatZoom, resolvePinMinZoom } from '../../shared/atlasLod'
 
 const PANEL = 'border border-white/10 bg-[#08111b]/95 shadow-2xl backdrop-blur'
 // Em telas largas o painel fixo ocupa a esquerda; o globo é centralizado no
@@ -33,6 +35,10 @@ export default function Atlas() {
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState(() => !supportsWebGL())
   const [selectedId, setSelectedId] = useState('')
+  const [zoomInfo, setZoomInfo] = useState(() => ({
+    zoom: Math.round(ATLAS_INITIAL_ZOOM * 10) / 10,
+    band: getZoomBand(ATLAS_INITIAL_ZOOM),
+  }))
   const [query, setQuery] = useState('')
   const [activeTypes, setActiveTypes] = useState(() => new Set(PLACE_TYPE_IDS))
   // No celular o painel começa recolhido para deixar o globo visível.
@@ -46,6 +52,8 @@ export default function Atlas() {
   const placesRef = useRef([])
   const handledUrlRef = useRef('')
   const widePaddingRef = useRef(null)
+  const applyLodRef = useRef(() => {})
+  const zoomDisplayRef = useRef({ zoom: 0, bandId: '' })
 
   const urlPlaceId = searchParams.get('lugar') || ''
 
@@ -101,10 +109,29 @@ export default function Atlas() {
 
     mapRef.current = map
     widePaddingRef.current = null
+    zoomDisplayRef.current = { zoom: 0, bandId: '' }
     applyPadding()
-    map.on('load', () => setMapReady(true))
+    map.on('load', () => {
+      setMapReady(true)
+      updateZoomInfo()
+    })
     map.on('error', event => {
       if (event?.error) console.warn('Atlas:', event.error.message || event.error)
+    })
+
+    function updateZoomInfo() {
+      const raw = map.getZoom()
+      const zoom = Math.round(raw * 10) / 10
+      const band = getZoomBand(raw)
+      const last = zoomDisplayRef.current
+      if (last.zoom === zoom && last.bandId === band.id) return
+      zoomDisplayRef.current = { zoom, bandId: band.id }
+      setZoomInfo({ zoom, band })
+    }
+
+    const stopMove = onMapMove(map, () => {
+      updateZoomInfo()
+      applyLodRef.current()
     })
 
     const observer = new ResizeObserver(() => {
@@ -115,6 +142,7 @@ export default function Atlas() {
 
     return () => {
       observer.disconnect()
+      stopMove()
       markersRef.current.clear()
       labelMarkersRef.current.clear()
       mapRef.current = null
@@ -129,7 +157,7 @@ export default function Atlas() {
     if (!map || !place) return
     const options = {
       center: [place.lon, place.lat],
-      zoom: Math.max(map.getZoom(), 3.2),
+      zoom: Math.max(map.getZoom(), ATLAS_FOCUS_ZOOM, resolvePinMinZoom(place) + 0.5),
       bearing: 0,
       pitch: 0,
       essential: true,
@@ -242,6 +270,27 @@ export default function Atlas() {
     }
   }, [labels, mapReady, mapError])
 
+  // ── Zoom como eixo central: visibilidade por zoom + anti-colisão ─────────
+  // O pino selecionado fica sempre visível; os demais aparecem conforme o
+  // zoom mínimo e só se não colidirem com um item de maior prioridade.
+  const applyLod = useCallback(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || mapError) return
+    applyAtlasLod({
+      map,
+      places: visiblePlaces,
+      labels,
+      placeMarkers: markersRef.current,
+      labelMarkers: labelMarkersRef.current,
+      forcedPlaceIds: selectedId ? [selectedId] : [],
+    })
+  }, [visiblePlaces, labels, selectedId, mapReady, mapError])
+
+  useEffect(() => {
+    applyLodRef.current = applyLod
+    applyLod()
+  }, [applyLod])
+
   // Clique no vazio fecha o card; Esc também.
   useEffect(() => {
     const map = mapRef.current
@@ -266,7 +315,7 @@ export default function Atlas() {
   function resetView() {
     const map = mapRef.current
     if (!map) return
-    map.flyTo({ center: [0, 18], zoom: 1.45, bearing: 0, pitch: 0, duration: 1200, essential: true })
+    map.flyTo({ center: [0, 18], zoom: ATLAS_INITIAL_ZOOM, bearing: 0, pitch: 0, duration: 1200, essential: true })
   }
 
   return (
@@ -428,6 +477,10 @@ export default function Atlas() {
       {/* Controles do globo */}
       {!mapError && (
         <div className="absolute bottom-4 right-3 z-20 flex flex-col overflow-hidden rounded-lg border border-white/10 bg-[#08111b]/90 shadow-lg">
+          <div className="pointer-events-none border-b border-white/10 bg-white/5 px-2 py-1.5 text-center" title={`Zoom ${formatZoom(zoomInfo.zoom)} — ${zoomInfo.band.label}`}>
+            <div className="text-[11px] font-semibold leading-none text-white/85">{formatZoom(zoomInfo.zoom)}×</div>
+            <div className="mt-1 text-[8px] font-semibold uppercase tracking-wider text-white/45">{zoomInfo.band.label}</div>
+          </div>
           <button type="button" onClick={() => mapRef.current?.zoomIn()} className="p-2.5 text-white/70 hover:bg-white/10 hover:text-white" title="Aproximar" aria-label="Aproximar">
             <ZoomIn size={16} />
           </button>
@@ -441,8 +494,10 @@ export default function Atlas() {
       )}
 
       {!mapError && (
-        <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 rounded-full border border-white/10 bg-[#04070d]/60 px-3 py-1 text-[10px] text-white/40 backdrop-blur md:block">
-          Arraste para girar · Role para aproximar · Clique em um pino
+        <div className={`pointer-events-none absolute bottom-3 left-3 right-20 z-10 rounded-full border border-white/10 bg-[#04070d]/60 px-3 py-1 text-center text-[10px] text-white/40 backdrop-blur md:left-1/2 md:right-auto md:-translate-x-1/2 md:whitespace-nowrap ${!selectedPlace && zoomInfo.band.id === 'world' ? '' : 'hidden md:block'}`}>
+          {!selectedPlace && zoomInfo.band.id === 'world'
+            ? 'Aproxime o globo para revelar lugares e textos'
+            : 'Arraste para girar · Role para aproximar · Clique em um pino'}
         </div>
       )}
     </div>

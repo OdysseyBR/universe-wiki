@@ -2,9 +2,12 @@
 
 O atlas é o “Google Maps do universo”: um globo 3D navegável de **Valenmor** com pinos e
 textos do mapa cadastrados no Firestore, busca, filtros por tipo e um editor
-administrativo. A lógica geográfica fica em `shared/geo.js` (módulo **puro**, sem
-React/Firebase), para ser reaproveitada pelo site, pelas funções da Vercel e pelo futuro
-app mobile.
+administrativo. O **zoom é o eixo central**: com o globo afastado nada aparece; ao
+aproximar, pinos e textos vão surgindo conforme a escala de cada item, e a anti-colisão
+decide o que cabe na tela. A lógica geográfica fica em `shared/geo.js` e a lógica de
+zoom/níveis de detalhe em `shared/atlasLod.js` (módulos **puros**, sem
+React/Firebase), para serem reaproveitados pelo site, pelas funções da Vercel e pelo
+futuro app mobile.
 
 ## Rotas
 
@@ -21,9 +24,11 @@ app mobile.
 | Arquivo | Papel |
 | --- | --- |
 | `shared/geo.js` | Tipos de pino, textos do mapa (tamanhos/cores), coordenadas, Mercator, validação, busca/filtros e contagem. |
+| `shared/atlasLod.js` | Faixas de zoom, zoom mínimo padrão (pinos/textos), prioridades e anti-colisão na tela. |
 | `scripts/test-geo.mjs` | Testes puros do atlas (`node scripts/test-geo.mjs`). |
+| `scripts/test-lod.mjs` | Testes puros do zoom/LOD e da anti-colisão (`node scripts/test-lod.mjs`). |
 | `src/lib/atlas.js` | Coleções `places` e `labels` no Firestore (tempo real, criar, editar, excluir). |
-| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, atmosfera, pinos e textos em HTML. |
+| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, atmosfera, pinos e textos em HTML; aplica o LOD (`applyAtlasLod`). |
 | `src/pages/Atlas.jsx` | Página pública: globo, textos, pinos, busca, filtros, lista, card e fallback sem WebGL. |
 | `src/pages/ManageAtlas.jsx` | Editor: pinos e textos, clique/arraste no globo, formulário, upload e vínculo de artigo. |
 | `src/components/atlas/TypeIcon.jsx` | Ícone lucide de cada tipo de pino. |
@@ -46,6 +51,7 @@ Cada documento da coleção `places` guarda:
 | `image` | não | URL http/https (upload pelo editor vai para `universe-wiki/atlas` no Cloudinary). |
 | `articleId`, `articleCode`, `articleTitle` | não | Vínculo opcional com um artigo; o pino funciona isolado. |
 | `tags` | não | Até 8 tags de 30 caracteres; no formulário, separadas por vírgula. |
+| `minZoom` | não | Zoom mínimo para o pino aparecer (0,65 a 7, em décimos). Ausente/`null` = automático pelo tipo. |
 | `createdAt`, `updatedAt` | — | Gravados pelo servidor. |
 
 A validação/normalização é feita por `validatePlace` em `shared/geo.js`, usada tanto no
@@ -58,7 +64,21 @@ Lista confirmada (definida em `PLACE_TYPES`):
 `continente` (Continente/Região), `reino` (Reino/Nação), `cidade` (Cidade),
 `vila` (Vila/Assentamento), `fortaleza` (Fortaleza/Castelo), `floresta` (Floresta),
 `montanha` (Montanha/Serra), `rio` (Rio/Lago/Mar), `ilha` (Ilha),
-`ruina` (Ruína/Templo) e `outro` (Outro). Cada tipo define rótulo, abreviação, ícone e cor.
+`ruina` (Ruína/Templo) e `outro` (Outro). Cada tipo define rótulo, abreviação, ícone, cor,
+o **zoom mínimo padrão** (`minZoom`) e a **prioridade** (`rank`) usada para desempatar
+colisões na tela.
+
+| Tipo | `minZoom` padrão | Prioridade |
+| --- | --- | --- |
+| Continente/Região | 1,8 | 100 |
+| Reino/Nação | 1,8 | 90 |
+| Cidade | 2,8 | 70 |
+| Fortaleza/Castelo | 2,8 | 65 |
+| Floresta, Montanha/Serra | 2,8 | 55 |
+| Rio/Lago/Mar, Ilha | 2,8 | 50 |
+| Vila/Assentamento | 3,8 | 40 |
+| Ruína/Templo | 3,8 | 35 |
+| Outro | 3,8 | 10 |
 
 ## Textos do mapa (`labels`)
 
@@ -71,7 +91,12 @@ mares, desertos, avisos…). Cada documento da coleção `labels` guarda:
 | `lat`, `lon` | sim | Mesmos limites dos pinos (−85,05 a 85,05 de latitude; −180 a 180 de longitude). |
 | `size` | não | `small` (11 px), `medium` (15 px, padrão) ou `large` (21 px). |
 | `color` | não | `claro` (`#f4ecd8`, padrão), `dourado` (`#e8c45c`) ou `azul` (`#a6d8f0`). |
+| `minZoom` | não | Zoom mínimo para o texto aparecer (0,65 a 7, em décimos). Ausente/`null` = automático pelo tamanho. |
 | `createdAt`, `updatedAt` | — | Gravados pelo servidor. |
+
+Zoom mínimo padrão por tamanho: **Grande 1,6**, **Médio 2,4**, **Pequeno 3,2**. Na
+anti-colisão, textos competem apenas entre si (um texto nunca esconde um pino) e o
+tamanho maior tem prioridade no desempate.
 
 - Visual: tipografia serifada em negrito com sombra escura para ler bem sobre o continente
   e sobre o oceano; tamanhos e cores ficam em `LABEL_SIZES`/`LABEL_COLORS` (`shared/geo.js`).
@@ -80,6 +105,34 @@ mares, desertos, avisos…). Cada documento da coleção `labels` guarda:
   entram na busca nem nos filtros da lista — são tipografia do mapa.
 - Sem WebGL, os textos aparecem sobre o mapa estático na posição Mercator correta.
 - No editor, os textos são clicáveis no globo e aparecem na aba **Textos** da lista lateral.
+
+## Zoom e níveis de detalhe (LOD)
+
+O zoom vai de **0,65** a **7**; a visão inicial é **1,45** (globo inteiro) e o foco ao
+escolher um pino é **3,2**. As faixas exibidas no indicador são:
+
+| Faixa | Zoom | O que costuma aparecer |
+| --- | --- | --- |
+| Mundo | 0,65 – 1,6 | Visão inicial: nada aparece (globo limpo com a dica “Aproxime para revelar lugares e textos”). Só itens com `minZoom` manual abaixo de 1,6. |
+| Continente | 1,6 – 2,8 | Textos grandes e grandes divisões (continentes/reinos, `minZoom` 1,8). |
+| Região | 2,8 – 3,8 | Cidades, fortalezas, florestas, montanhas, águas, ilhas e textos médios/pequenos. |
+| Local | 3,8 – 7 | Vilas, ruínas, outros e detalhes. |
+
+- **Zoom mínimo**: cada item aparece quando `zoom >= minZoom`. O `minZoom` pode ser
+  automático (padrão do tipo/tamanho, ver tabelas acima) ou personalizado no editor; o
+  valor é validado entre 0,65 e 7 e arredondado em décimos (`normalizeMinZoom`).
+- **Anti-colisão** (`resolveCollisions` em `shared/atlasLod.js`): a cada frame de
+  movimento/zoom, só participam itens elegíveis (e na frente do globo — os que estão
+  atrás não colidem). A ordem é: itens forçados (pino selecionado/rascunho) → menor
+  `minZoom` (apareceu antes) → maior prioridade → nome (pt-BR). Um item só fica visível
+  se não colidir com um já aceito (pinos com margem de 4 px entre si; textos com 6 px,
+  competindo só entre textos). Itens escondidos ganham a classe `.is-lod-hidden`
+  (fade suave com `visibility: hidden`, sem clique).
+- **Página pública**: busca, filtros e lista **não dependem do zoom** — continuam
+  mostrando todos os pinos. Clicar num resultado (ou abrir `?lugar=<id>`) voa para o
+  pino com zoom `max(3,2, minZoom + 0,5)` e o pino selecionado fica sempre visível. O
+  bloco de controles mostra o zoom atual (ex.: `2,8×`) e a faixa (`Região`).
+- **Sem WebGL**: o fallback estático ignora o LOD e mostra todos os pinos e textos.
 
 ## Textura do planeta
 
@@ -117,7 +170,9 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte nova
   (`map.setPadding({ left: 352 })`); no celular o painel começa recolhido e recolhe ao
   escolher um pino.
 - Clique no vazio ou `Esc` fecha o card. Os controles de zoom e “voltar à visão inicial”
-  ficam no canto inferior direito.
+  ficam no canto inferior direito, com o indicador `zoom × faixa` acima dos botões.
+- A visibilidade dos pinos e textos é recalculada em `requestAnimationFrame` a cada
+  `move`/`resize` do mapa (`onMapMove` + `applyAtlasLod` em `src/lib/atlasMap.js`).
 - **Sem WebGL**: a página mostra o mapa estático (`valenmor-preview.webp`) com os pinos
   posicionados em Mercator (`latLonToMercator`), mantendo busca, filtros, lista e card.
 
@@ -133,7 +188,16 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte nova
   (ou digite as coordenadas) e arraste o texto para ajustar; o rascunho atualiza em tempo
   real conforme você digita.
 - A lista lateral tem abas **Pinos** e **Textos**, cada uma com busca própria; clicar abre
-  o item para edição.
+  o item para edição. Cada linha mostra o limiar de zoom (ex.: `Cidade · ≥ 2,8`).
+- **Escala de visualização** (pinos e textos): o formulário mostra o padrão automático
+  (“Automático — Região (zoom ≥ 2,8)”) e o botão **Personalizar** libera um slider de
+  0,7 a 7 (passo 0,1) para fixar um `minZoom` manual; **Usar automático** volta a salvar
+  `minZoom: null`.
+- O editor mostra o zoom/faixa atuais no canto inferior esquerdo do globo e um botão
+  **Prévia pública** (desligado por padrão): desligado, todos os itens ficam visíveis
+  para facilitar a edição; ligado, o mapa aplica exatamente as regras de zoom mínimo e
+  anti-colisão da página pública. O item em edição (rascunho arrastável) fica sempre
+  visível, e ao abrir um item o mapa voa para um zoom em que ele apareça.
 - Sem WebGL, o mapa vira a imagem estática (com pinos e textos) e as coordenadas são
   editadas nos campos.
 
@@ -149,6 +213,7 @@ firebase deploy --only firestore:rules --project universe-wiki
 ## Testes
 
 ```powershell
-node scripts/test-geo.mjs   # validação, coordenadas, Mercator, busca, filtros, contagem e textos
+node scripts/test-geo.mjs   # validação, coordenadas, Mercator, busca, filtros, contagem, textos e minZoom
+node scripts/test-lod.mjs   # faixas de zoom, limiares padrão, prioridades e anti-colisão
 npm run build               # gera o bundle (Atlas e ManageAtlas em chunks separados)
 ```

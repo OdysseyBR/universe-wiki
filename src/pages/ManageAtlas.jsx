@@ -15,24 +15,29 @@ import { getPublishedArticles } from '../lib/db'
 import { uploadFile, validateImage } from '../lib/cloudinary'
 import {
   createAtlasMap, createPlaceMarker, updatePlaceMarker,
-  createLabelMarker, updateLabelMarker, supportsWebGL, ATLAS_PREVIEW_URL,
+  createLabelMarker, updateLabelMarker, applyAtlasLod, onMapMove,
+  supportsWebGL, ATLAS_PREVIEW_URL,
 } from '../lib/atlasMap'
 import {
-  PLACE_TYPES, getPlaceType, formatCoordinates, validatePlace,
+  ATLAS_MIN_ZOOM, ATLAS_MAX_ZOOM, PLACE_TYPES, getPlaceType, formatCoordinates, validatePlace,
   LABEL_SIZES, LABEL_COLORS, getLabelSize, getLabelColor,
   normalizeLabelSize, normalizeLabelColor, validateLabel, filterLabels,
   MERCATOR_MAX_LAT, filterPlaces, normalizeLon, latLonToMercator,
 } from '../../shared/geo'
+import {
+  getZoomBand, formatZoom, resolvePinMinZoom, resolveLabelMinZoom,
+} from '../../shared/atlasLod'
 import { normalizeText } from '../../shared/search'
 
 const EMPTY_FORM = {
   kind: 'place', id: '', name: '', type: 'cidade', lat: '', lon: '',
   description: '', image: '', articleCode: '', articleId: '', articleTitle: '',
-  tags: '',
+  tags: '', minZoom: '',
 }
 
 const EMPTY_LABEL_FORM = {
   kind: 'label', id: '', text: '', size: 'medium', color: 'claro', lat: '', lon: '',
+  minZoom: '',
 }
 
 const inputClass = 'w-full rounded border border-wiki-border bg-wiki-surface px-2 py-1.5 text-sm text-wiki-text outline-none transition-colors focus:border-wiki-teal'
@@ -55,6 +60,7 @@ function formFromPlace(place) {
     articleId: place.articleId || '',
     articleTitle: place.articleTitle || '',
     tags: Array.isArray(place.tags) ? place.tags.join(', ') : '',
+    minZoom: place.minZoom === undefined || place.minZoom === null ? '' : String(place.minZoom),
   }
 }
 
@@ -67,7 +73,57 @@ function formFromLabel(label) {
     color: normalizeLabelColor(label.color),
     lat: label.lat === undefined || label.lat === null ? '' : String(label.lat),
     lon: label.lon === undefined || label.lon === null ? '' : String(label.lon),
+    minZoom: label.minZoom === undefined || label.minZoom === null ? '' : String(label.minZoom),
   }
+}
+
+// O menor valor do slider em passos de 0,1 (0,7); a validação aceita 0,65.
+const MIN_ZOOM_SLIDER = Math.ceil(ATLAS_MIN_ZOOM * 10) / 10
+
+// Campo "Escala de visualização": automático (pelo tipo/tamanho) ou manual.
+// O zoom é o eixo central do atlas, então cada item define quando aparece.
+function ZoomThresholdField({ id, value, autoMinZoom, onChange, error }) {
+  const custom = value !== ''
+  const current = custom ? Number(value) : autoMinZoom
+  const band = getZoomBand(current)
+  const inputId = `${id}-minzoom`
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <label className={`${labelClass} mb-0`} htmlFor={inputId}>Escala de visualização</label>
+        <button
+          type="button"
+          onClick={() => onChange(custom ? '' : String(autoMinZoom))}
+          className="text-[10px] font-semibold text-wiki-teal hover:underline"
+        >
+          {custom ? 'Usar automático' : 'Personalizar'}
+        </button>
+      </div>
+      {custom ? (
+        <div className="rounded border border-wiki-border bg-wiki-surface/60 px-2.5 py-2">
+          <input
+            id={inputId}
+            type="range"
+            min={MIN_ZOOM_SLIDER}
+            max={ATLAS_MAX_ZOOM}
+            step="0.1"
+            value={String(current)}
+            onChange={e => onChange(e.target.value)}
+            className="w-full accent-wiki-teal"
+          />
+          <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-wiki-text-muted">
+            <span>Aparece a partir de <strong className="text-wiki-charcoal">zoom {formatZoom(current)}</strong></span>
+            <span className="rounded bg-wiki-teal/10 px-1.5 py-0.5 font-semibold text-wiki-teal">{band.label}</span>
+          </div>
+        </div>
+      ) : (
+        <p className="rounded border border-wiki-border bg-wiki-surface/60 px-2 py-1.5 text-[11px] text-wiki-text-muted">
+          Automático — <strong className="text-wiki-charcoal">{band.label}</strong> (zoom ≥ {formatZoom(autoMinZoom)})
+        </p>
+      )}
+      {error && <p className={errorClass}>{error}</p>}
+    </div>
+  )
 }
 
 export default function ManageAtlas() {
@@ -90,6 +146,8 @@ export default function ManageAtlas() {
   const [flash, setFlash] = useState('')
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState(() => !supportsWebGL())
+  const [lodPreview, setLodPreview] = useState(false)
+  const [zoomInfo, setZoomInfo] = useState(() => ({ zoom: 1.3, band: getZoomBand(1.3) }))
 
   const containerRef = useRef(null)
   const mapRef = useRef(null)
@@ -102,6 +160,8 @@ export default function ManageAtlas() {
   const placingRef = useRef(false)
   const openedPinoRef = useRef('')
   const openedTextoRef = useRef('')
+  const applyLodRef = useRef(() => {})
+  const zoomDisplayRef = useRef({ zoom: 0, bandId: '' })
   const pinoParam = searchParams.get('pino') || ''
   const textoParam = searchParams.get('texto') || ''
 
@@ -151,9 +211,27 @@ export default function ManageAtlas() {
     }
 
     mapRef.current = map
-    map.on('load', () => setMapReady(true))
+    map.on('load', () => {
+      setMapReady(true)
+      updateZoomInfo()
+    })
     map.on('error', event => {
       if (event?.error) console.warn('Atlas:', event.error.message || event.error)
+    })
+
+    function updateZoomInfo() {
+      const raw = map.getZoom()
+      const zoom = Math.round(raw * 10) / 10
+      const band = getZoomBand(raw)
+      const last = zoomDisplayRef.current
+      if (last.zoom === zoom && last.bandId === band.id) return
+      zoomDisplayRef.current = { zoom, bandId: band.id }
+      setZoomInfo({ zoom, band })
+    }
+
+    const stopMove = onMapMove(map, () => {
+      updateZoomInfo()
+      applyLodRef.current()
     })
 
     const onClick = (event) => {
@@ -170,6 +248,7 @@ export default function ManageAtlas() {
 
     return () => {
       observer.disconnect()
+      stopMove()
       markersRef.current.clear()
       labelMarkersRef.current.clear()
       draftMarkerRef.current = null
@@ -182,12 +261,13 @@ export default function ManageAtlas() {
   }, [mapError])
 
   // ── Abrir/editar ─────────────────────────────────────────────────────────
-  const focusOn = useCallback((lat, lon) => {
+  const focusOn = useCallback((lat, lon, minZoom = 0) => {
     const map = mapRef.current
     if (!map) return
+    const neededZoom = minZoom ? Math.min(ATLAS_MAX_ZOOM, minZoom + 0.3) : 0
     map.flyTo({
       center: [lon, lat],
-      zoom: Math.max(map.getZoom(), 2.8),
+      zoom: Math.max(map.getZoom(), 2.8, neededZoom),
       duration: 700,
       essential: true,
     })
@@ -200,7 +280,7 @@ export default function ManageAtlas() {
     setArticleQuery('')
     setArticleOpen(false)
     setFlash('')
-    focusOn(place.lat, place.lon)
+    focusOn(place.lat, place.lon, resolvePinMinZoom(place))
   }, [focusOn])
 
   const openLabel = useCallback((label) => {
@@ -210,7 +290,7 @@ export default function ManageAtlas() {
     setArticleQuery('')
     setArticleOpen(false)
     setFlash('')
-    focusOn(label.lat, label.lon)
+    focusOn(label.lat, label.lon, resolveLabelMinZoom(label))
   }, [focusOn])
 
   const handleMarkerClick = useCallback((place) => {
@@ -421,6 +501,27 @@ export default function ManageAtlas() {
     }
   }, [form, mapReady, mapError])
 
+  // ── Prévia do zoom público (limiares + anti-colisão) ─────────────────────
+  // Sem a prévia, o editor mostra todos os itens para facilitar a edição.
+  // O item em edição vira rascunho arrastável e não participa da prévia.
+  const applyLod = useCallback(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || mapError) return
+    applyAtlasLod({
+      map,
+      places,
+      labels,
+      placeMarkers: markersRef.current,
+      labelMarkers: labelMarkersRef.current,
+      showAll: !lodPreview,
+    })
+  }, [places, labels, lodPreview, editingPlaceId, editingLabelId, mapReady, mapError])
+
+  useEffect(() => {
+    applyLodRef.current = applyLod
+    applyLod()
+  }, [applyLod])
+
   // ── Busca de artigos ─────────────────────────────────────────────────────
   const articleMatches = useMemo(() => {
     const q = normalizeText(articleQuery)
@@ -477,8 +578,9 @@ export default function ManageAtlas() {
     event.preventDefault()
     if (!form) return
     const isLabel = form.kind === 'label'
+    const minZoom = form.minZoom === '' ? null : form.minZoom
     const payload = isLabel
-      ? { text: form.text, size: form.size, color: form.color, lat: form.lat, lon: form.lon }
+      ? { text: form.text, size: form.size, color: form.color, lat: form.lat, lon: form.lon, minZoom }
       : {
           name: form.name,
           type: form.type,
@@ -490,6 +592,7 @@ export default function ManageAtlas() {
           articleId: form.articleId,
           articleTitle: form.articleTitle,
           tags: form.tags,
+          minZoom,
         }
     const check = isLabel ? validateLabel(payload) : validatePlace(payload)
     if (!check.ok) { setErrors(check.errors); return }
@@ -561,7 +664,7 @@ export default function ManageAtlas() {
               <Globe2 size={22} /> Gerir atlas
             </h1>
             <p className="mt-0.5 text-xs text-wiki-text-muted">
-              Crie pinos e textos no globo de Valenmor e vincule artigos aos pinos quando quiser.
+              Crie pinos e textos no globo de Valenmor. O zoom define o que aparece no mapa — ajuste a escala de cada item.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -646,10 +749,27 @@ export default function ManageAtlas() {
             )}
 
             {!placing && !form && !placesLoading && !labelsLoading && places.length === 0 && labels.length === 0 && !mapError && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-3">
+              <div className="pointer-events-none absolute inset-x-0 bottom-12 z-10 flex justify-center px-3">
                 <div className="rounded-full border border-white/10 bg-[#08111b]/85 px-3 py-1.5 text-[11px] text-white/60">
                   Nenhum pino ou texto ainda — use “Novo pino” ou “Novo texto”.
                 </div>
+              </div>
+            )}
+
+            {!mapError && (
+              <div className="absolute bottom-2 left-2 z-10 flex flex-wrap items-center gap-1.5">
+                <span className="pointer-events-none rounded-full border border-white/10 bg-[#08111b]/90 px-2 py-1 text-[10px] font-medium text-white/70 shadow" title="Zoom atual do globo">
+                  {formatZoom(zoomInfo.zoom)}× · {zoomInfo.band.label}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLodPreview(v => !v)}
+                  aria-pressed={lodPreview}
+                  title="Simula no editor as regras de zoom e anti-colisão da página pública"
+                  className={`rounded-full border px-2 py-1 text-[10px] font-semibold shadow transition-colors ${lodPreview ? 'border-wiki-gold/60 bg-wiki-gold/15 text-wiki-gold' : 'border-white/10 bg-[#08111b]/90 text-white/65 hover:bg-white/10 hover:text-white'}`}
+                >
+                  Prévia pública{lodPreview ? ' · ligada' : ''}
+                </button>
               </div>
             )}
           </div>
@@ -716,6 +836,14 @@ export default function ManageAtlas() {
                         })}
                       </div>
                     </div>
+
+                    <ZoomThresholdField
+                      id="atlas-label"
+                      value={form.minZoom}
+                      autoMinZoom={resolveLabelMinZoom({ size: form.size })}
+                      onChange={value => update('minZoom', value)}
+                      error={errors.minZoom}
+                    />
                   </>
                 ) : (
                   <>
@@ -733,6 +861,14 @@ export default function ManageAtlas() {
                         ))}
                       </select>
                     </div>
+
+                    <ZoomThresholdField
+                      id="atlas-place"
+                      value={form.minZoom}
+                      autoMinZoom={resolvePinMinZoom({ type: form.type })}
+                      onChange={value => update('minZoom', value)}
+                      error={errors.minZoom}
+                    />
                   </>
                 )}
 
@@ -921,8 +1057,8 @@ export default function ManageAtlas() {
                                 <button type="button" onClick={() => openLabel(label)} className="block max-w-full truncate text-left font-serif text-xs font-bold text-wiki-charcoal hover:text-wiki-teal" title={label.text}>
                                   {label.text}
                                 </button>
-                                <div className="truncate text-[10px] text-wiki-text-muted">
-                                  {size?.label || 'Médio'} · {formatCoordinates(label.lat, label.lon, 1)}
+                                <div className="truncate text-[10px] text-wiki-text-muted" title={`${size?.label || 'Médio'} · aparece a partir do zoom ${formatZoom(resolveLabelMinZoom(label))} · ${formatCoordinates(label.lat, label.lon, 1)}`}>
+                                  {size?.label || 'Médio'} · ≥ {formatZoom(resolveLabelMinZoom(label))} · {formatCoordinates(label.lat, label.lon, 1)}
                                 </div>
                               </div>
                               <button type="button" onClick={() => openLabel(label)} className="rounded p-1 text-wiki-text-muted hover:bg-wiki-teal/10 hover:text-wiki-teal" title="Editar texto">
@@ -956,8 +1092,8 @@ export default function ManageAtlas() {
                               <button type="button" onClick={() => openPlace(place)} className="block max-w-full truncate text-left text-xs font-semibold text-wiki-charcoal hover:text-wiki-teal">
                                 {place.name}
                               </button>
-                              <div className="truncate text-[10px] text-wiki-text-muted">
-                                {type?.label || 'Lugar'} · {formatCoordinates(place.lat, place.lon, 1)}
+                              <div className="truncate text-[10px] text-wiki-text-muted" title={`${type?.label || 'Lugar'} · aparece a partir do zoom ${formatZoom(resolvePinMinZoom(place))} · ${formatCoordinates(place.lat, place.lon, 1)}`}>
+                                {type?.label || 'Lugar'} · ≥ {formatZoom(resolvePinMinZoom(place))} · {formatCoordinates(place.lat, place.lon, 1)}
                               </div>
                             </div>
                             <button type="button" onClick={() => openPlace(place)} className="rounded p-1 text-wiki-text-muted hover:bg-wiki-teal/10 hover:text-wiki-teal" title="Editar pino">

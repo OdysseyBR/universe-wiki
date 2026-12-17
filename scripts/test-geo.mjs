@@ -12,6 +12,7 @@ import {
   LABEL_SIZES, LABEL_COLORS, LABEL_SIZE_IDS, LABEL_COLOR_IDS,
   getLabelSize, normalizeLabelSize, getLabelColor, normalizeLabelColor,
   normalizeLabel, validateLabel, filterLabels,
+  ATLAS_MIN_ZOOM, ATLAS_MAX_ZOOM, normalizeMinZoom, isValidAtlasMinZoom,
 } from '../shared/geo.js'
 
 let failures = 0
@@ -189,6 +190,34 @@ console.log('\n== textos do mapa (labels) ==')
   check('sem resultado', labelNone.length === 0)
   const labelAlpha = filterLabels(LABELS)
   check('ordem alfabética pt-BR', labelAlpha.map(l => l.id).join(',') === '1,3,2', labelAlpha.map(l => l.text).join(','))
+}
+
+console.log('\n== zoom mínimo opcional (minZoom) ==')
+{
+  check('limites do atlas', ATLAS_MIN_ZOOM === 0.65 && ATLAS_MAX_ZOOM === 7)
+  check('vazio vira automático (null)', normalizeMinZoom('') === null && normalizeMinZoom(null) === null && normalizeMinZoom(undefined) === null)
+  check('número vira décimo', normalizeMinZoom('2.84') === 2.8)
+  check('valor mínimo aceito', isValidAtlasMinZoom(0.65) && normalizeMinZoom(0.65) === 0.7)
+  check('valor máximo aceito', isValidAtlasMinZoom(7) && normalizeMinZoom(7) === 7)
+  check('fora do intervalo é rejeitado', !isValidAtlasMinZoom(0.5) && !isValidAtlasMinZoom(7.5) && !isValidAtlasMinZoom('x'))
+
+  const placeAuto = validatePlace({ name: 'Cidade', type: 'cidade', lat: 0, lon: 0 })
+  check('pino sem minZoom fica automático', placeAuto.ok && placeAuto.value.minZoom === null)
+
+  const placeManual = validatePlace({ name: 'Cidade', type: 'cidade', lat: 0, lon: 0, minZoom: '2.5' })
+  check('pino com minZoom manual', placeManual.ok && placeManual.value.minZoom === 2.5)
+
+  const placeBad = validatePlace({ name: 'Cidade', type: 'cidade', lat: 0, lon: 0, minZoom: 9 })
+  check('pino com minZoom fora do intervalo falha', !placeBad.ok && !!placeBad.errors.minZoom)
+
+  const labelAuto = validateLabel({ text: 'Mar', lat: 0, lon: 0 })
+  check('texto sem minZoom fica automático', labelAuto.ok && labelAuto.value.minZoom === null)
+
+  const labelManual = validateLabel({ text: 'Mar', lat: 0, lon: 0, minZoom: 1.7 })
+  check('texto com minZoom manual', labelManual.ok && labelManual.value.minZoom === 1.7)
+
+  const labelBad = validateLabel({ text: 'Mar', lat: 0, lon: 0, minZoom: 0.2 })
+  check('texto com minZoom fora do intervalo falha', !labelBad.ok && !!labelBad.errors.minZoom)
 }
 
 console.log('\n== contagem por tipo ==')

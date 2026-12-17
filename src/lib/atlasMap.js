@@ -8,7 +8,12 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import {
   MERCATOR_MAX_LAT, getPlaceType, getLabelSize, getLabelColor, normalizeLon,
+  ATLAS_MIN_ZOOM, ATLAS_INITIAL_ZOOM, ATLAS_MAX_ZOOM,
 } from '../../shared/geo'
+import {
+  resolvePinMinZoom, resolveLabelMinZoom, getPinPriority, getLabelPriority,
+  resolveCollisions,
+} from '../../shared/atlasLod'
 
 // O MapLibre descobre o worker pela URL do próprio módulo; com Vite (dev e
 // build) o arquivo é empacotado em outro lugar, então apontamos explicitamente.
@@ -94,9 +99,9 @@ export function createAtlasMap(container, options = {}) {
     container,
     style: atlasStyle(),
     center: [0, 18],
-    zoom: 1.45,
-    minZoom: 0.65,
-    maxZoom: 7,
+    zoom: ATLAS_INITIAL_ZOOM,
+    minZoom: ATLAS_MIN_ZOOM,
+    maxZoom: ATLAS_MAX_ZOOM,
     attributionControl: false,
     dragRotate: false,
     pitchWithRotate: false,
@@ -169,6 +174,7 @@ export function updateLabelMarker(el, label, selected = false) {
   el.style.fontSize = `${size.px}px`
   el.style.setProperty('--label-color', color.value)
   el.classList.toggle('is-selected', !!selected)
+  el.dataset.lodKey = `${text}|${size.id}`
   if (el.textContent !== text) el.textContent = text
   if (el.classList.contains('is-interactive')) {
     el.setAttribute('aria-label', `Texto do mapa: ${text}`)
@@ -207,6 +213,154 @@ export function createLabelMarker(label, {
   }
 
   return marker
+}
+
+// ─── Níveis de detalhe (LOD) em tempo real ─────────────────────────────────
+// Aplica zoom mínimo + anti-colisão aos marcadores HTML. A matemática fica em
+// shared/atlasLod.js; aqui só projetamos coordenadas e medimos os textos.
+
+const PIN_BOX_WIDTH = 36
+const PIN_BOX_HEIGHT = 42
+const PIN_COLLISION_GAP = 4
+const LABEL_COLLISION_GAP = 6
+
+const labelBoxCache = new WeakMap()
+
+function toIdSet(value) {
+  if (!value) return new Set()
+  if (value instanceof Set) return value
+  return new Set(value)
+}
+
+function markerCovered(el) {
+  return el.classList.contains('maplibregl-marker-covered')
+}
+
+// Mede o texto uma única vez por combinação texto+tamanho (fica em cache).
+function measureLabel(el) {
+  const key = el.dataset.lodKey || el.textContent || ''
+  const cached = labelBoxCache.get(el)
+  if (cached && cached.key === key && cached.width > 0 && cached.height > 0) return cached
+  const box = { key, width: el.offsetWidth || 80, height: el.offsetHeight || 18 }
+  labelBoxCache.set(el, box)
+  return box
+}
+
+// `showAll: true` mostra tudo (editor sem a prévia pública). Caso contrário,
+// aplica o zoom mínimo de cada item e a anti-colisão (pinos e textos são
+// resolvidos separadamente: textos ficam atrás dos pinos). Itens atrás do
+// globo não participam da colisão — o MapLibre já os deixa invisíveis.
+export function applyAtlasLod({
+  map, places = [], labels = [],
+  placeMarkers = new Map(), labelMarkers = new Map(),
+  forcedPlaceIds, forcedLabelIds, showAll = false,
+} = {}) {
+  if (!map) return
+
+  if (showAll) {
+    for (const marker of placeMarkers.values()) marker.getElement().classList.remove('is-lod-hidden')
+    for (const marker of labelMarkers.values()) marker.getElement().classList.remove('is-lod-hidden')
+    return
+  }
+
+  const zoom = map.getZoom()
+  const forcedPlaces = toIdSet(forcedPlaceIds)
+  const forcedLabels = toIdSet(forcedLabelIds)
+  const pinCandidates = []
+  const labelCandidates = []
+  const pinState = new Map()
+  const labelState = new Map()
+
+  for (const place of places) {
+    const marker = placeMarkers.get(place.id)
+    if (!marker) continue
+    const el = marker.getElement()
+    const forced = forcedPlaces.has(place.id)
+    const minZoom = resolvePinMinZoom(place)
+    const eligible = forced || zoom >= minZoom
+    let keep = false
+    if (eligible) {
+      if (markerCovered(el)) {
+        keep = true
+      } else {
+        const pt = map.project([normalizeLon(place.lon), place.lat])
+        pinCandidates.push({
+          id: place.id,
+          left: pt.x - PIN_BOX_WIDTH / 2,
+          right: pt.x + PIN_BOX_WIDTH / 2,
+          top: pt.y - PIN_BOX_HEIGHT,
+          bottom: pt.y + 2,
+          minZoom,
+          priority: getPinPriority(place),
+          name: place.name || '',
+          forced,
+        })
+      }
+    }
+    pinState.set(place.id, { el, eligible, keep })
+  }
+
+  for (const label of labels) {
+    const marker = labelMarkers.get(label.id)
+    if (!marker) continue
+    const el = marker.getElement()
+    const forced = forcedLabels.has(label.id)
+    const minZoom = resolveLabelMinZoom(label)
+    const eligible = forced || zoom >= minZoom
+    let keep = false
+    if (eligible) {
+      if (markerCovered(el)) {
+        keep = true
+      } else {
+        const pt = map.project([normalizeLon(label.lon), label.lat])
+        const box = measureLabel(el)
+        labelCandidates.push({
+          id: label.id,
+          left: pt.x - box.width / 2,
+          right: pt.x + box.width / 2,
+          top: pt.y - box.height / 2,
+          bottom: pt.y + box.height / 2,
+          minZoom,
+          priority: getLabelPriority(label),
+          name: label.text || '',
+          forced,
+        })
+      }
+    }
+    labelState.set(label.id, { el, eligible, keep })
+  }
+
+  const visiblePins = resolveCollisions(pinCandidates, { gap: PIN_COLLISION_GAP })
+  const visibleLabels = resolveCollisions(labelCandidates, { gap: LABEL_COLLISION_GAP })
+
+  for (const [id, state] of pinState) {
+    const visible = state.eligible && (state.keep || visiblePins.has(id))
+    state.el.classList.toggle('is-lod-hidden', !visible)
+  }
+  for (const [id, state] of labelState) {
+    const visible = state.eligible && (state.keep || visibleLabels.has(id))
+    state.el.classList.toggle('is-lod-hidden', !visible)
+  }
+}
+
+// Agenda `callback` no máximo uma vez por frame enquanto o mapa se move ou
+// muda de tamanho (usado para atualizar o LOD e o indicador de zoom).
+export function onMapMove(map, callback) {
+  let raf = 0
+  const schedule = () => {
+    if (raf) return
+    raf = requestAnimationFrame(() => {
+      raf = 0
+      callback()
+    })
+  }
+  map.on('move', schedule)
+  map.on('resize', schedule)
+  return () => {
+    if (raf) cancelAnimationFrame(raf)
+    map.off('move', schedule)
+    map.off('resize', schedule)
+  }
 }
 
 export function supportsWebGL() {
