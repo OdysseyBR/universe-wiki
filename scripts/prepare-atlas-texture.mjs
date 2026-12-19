@@ -1,7 +1,8 @@
 // ─── Prepara a textura do Atlas para o MapLibre ─────────────────────────────
 // Uso:  node scripts/prepare-atlas-texture.mjs [entrada.png]
 //
-// O mapa V1 é uma imagem equiretangular 2:1 (lat/lon direto). O MapLibre
+// Sem argumento, usa o "Mapa*.png" mais recente de docs/atlas (pela data de
+// modificação). A arte é uma imagem equiretangular 2:1 (lat/lon direto). O MapLibre
 // projeta as fontes de imagem em Mercator, então esticamos/encolhemos cada
 // linha para que os pinos (lat/lon) caiam exatamente sobre o relevo.
 //
@@ -22,9 +23,12 @@ const PREVIEW_H = 512
 function findInput() {
   if (process.argv[2]) return process.argv[2]
   const dir = 'docs/atlas'
-  const file = fs.readdirSync(dir).find(f => f.startsWith('Mapa') && f.endsWith('.png'))
-  if (!file) throw new Error('Textura não encontrada em docs/atlas.')
-  return path.join(dir, file)
+  const files = fs.readdirSync(dir)
+    .filter(f => f.startsWith('Mapa') && f.endsWith('.png'))
+    .map(f => ({ f, mtime: fs.statSync(path.join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.mtime - a.mtime)
+  if (!files.length) throw new Error('Textura não encontrada em docs/atlas.')
+  return path.join(dir, files[0].f)
 }
 
 const input = findInput()

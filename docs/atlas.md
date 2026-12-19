@@ -136,8 +136,9 @@ escolher um pino é **3,2**. As faixas exibidas no indicador são:
 
 ## Textura do planeta
 
-- Arte master: `docs/atlas/Mapa Primeira Versão.png` — equiretangular 2:1, 8192×4096,
-  sem rótulos/textos queimados, bordas esquerda/direita casando.
+- Arte master atual: `docs/atlas/Mapa Segunda Versão.png` — equiretangular 2:1, 8192×4096,
+  sem rótulos/textos queimados, bordas esquerda/direita casando. A
+  `Mapa Primeira Versão.png` continua na pasta como referência.
 - A ficha técnica para editar no Photoshop está em `docs/atlas/LEIA-ME.md`; o template
   vazio é gerado por `scripts/make-atlas-template.ps1`.
 - O MapLibre projeta fontes de imagem em Mercator; por isso a textura web é
@@ -145,8 +146,8 @@ escolher um pino é **3,2**. As faixas exibidas no indicador são:
   os pinos (lat/lon) caiam no lugar certo:
 
 ```powershell
-node scripts/prepare-atlas-texture.mjs                    # lê docs/atlas/Mapa Primeira Versão.png
-node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte nova
+node scripts/prepare-atlas-texture.mjs                    # usa o "Mapa*.png" mais recente de docs/atlas
+node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específica
 ```
 
   O script gera `public/atlas/valenmor.webp` (4096×2048, qualidade 86) e

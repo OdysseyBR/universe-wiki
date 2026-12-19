@@ -516,8 +516,9 @@ O atlas é o “Google Maps do universo”: um **globo 3D** do planeta **Valenmo
   com artigo, slider de `minZoom` opcional (automático ou personalizado) e
   botão **Prévia pública** para ver exatamente as regras de zoom/anti-colisão
   da página pública. Também aceita `?pino=<id>` e `?texto=<id>`.
-- **Textura:** arte master equiretangular em `docs/atlas/Mapa Primeira
-  Versão.png`; `scripts/prepare-atlas-texture.mjs` gera a textura web
+- **Textura:** arte master equiretangular em `docs/atlas/Mapa Segunda
+  Versão.png` (a Primeira Versão fica na pasta como referência);
+  `scripts/prepare-atlas-texture.mjs` gera a textura web
   Mercator (`public/atlas/valenmor.webp` 4096×2048) e a miniatura;
   `scripts/make-atlas-stars.mjs` gera o fundo estrelado.
 - **Módulos:** `shared/geo.js` (tipos, coordenadas, Mercator, validação, busca/
