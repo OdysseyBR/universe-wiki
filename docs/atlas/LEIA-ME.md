@@ -68,7 +68,10 @@ A borda esquerda (x=0, −180°) e a direita (x=8192, +180°) serão o mesmo pon
 ### Cuidados de arte
 
 - Estilo pergaminho envelhecido, coerente com a wiki; costa nítida e continentes contrastados com o oceano.
-- **Sem iluminação direcional forte** — o globo terá iluminação/atmosfera próprias depois.
+- **Sem iluminação direcional, sombra ou brilho de borda pintados** — o site aplica sombra
+  e halo de atmosfera em tempo real, presos à câmera, por cima da textura e das camadas
+  raster (`atlas-lighting`). A arte deve ficar com luz o mais uniforme possível para a
+  iluminação de runtime funcionar em qualquer giro do globo.
 - **Sem nomes em inglês ou português "queimados"** na arte: todos os rótulos virão dos pinos/dados, em português e nítidos em qualquer zoom.
 - A faixa avermelhada do template (acima de +75° e abaixo de −75°) é uma zona de distorção extrema; evite formas reconhecíveis ali. Use gelo/oceano suave.
 - Deixe a **costura em mar aberto** e o **meridiano central (x=4096)** passando pelo continente principal, para o globo abrir numa vista bonita.

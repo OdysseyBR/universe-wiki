@@ -31,10 +31,12 @@ futuro app mobile.
 | `scripts/test-geo.mjs` | Testes puros do atlas (`node scripts/test-geo.mjs`). |
 | `scripts/test-lod.mjs` | Testes puros do zoom/LOD e da anti-colisão (`node scripts/test-lod.mjs`). |
 | `scripts/test-layers.mjs` | Testes puros das camadas (`node scripts/test-layers.mjs`). |
+| `scripts/test-lighting.mjs` | Testes puros da iluminação do globo (`node scripts/test-lighting.mjs`). |
 | `scripts/prepare-atlas-layer.mjs` | Converte a arte 2:1 com transparência para camada WebP Mercator e atualiza o manifesto do editor. |
 | `src/generated/atlasLayerFiles.json` | Lista das camadas disponíveis em `/atlas/layers/`, sugerida no editor. |
 | `src/lib/atlas.js` | Coleções `places`, `labels` e `layers` no Firestore (tempo real, criar, editar, excluir). |
-| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, atmosfera, camadas raster (`syncAtlasLayers`), pinos e textos em HTML; aplica o LOD (`applyAtlasLod`). |
+| `src/lib/atlasLighting.js` | Camada custom WebGL `atlas-lighting`: sombra e brilho de atmosfera presos à câmera, aplicados em runtime sobre o globo e as camadas raster. |
+| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, iluminação, camadas raster (`syncAtlasLayers`), pinos e textos em HTML; aplica o LOD (`applyAtlasLod`). |
 | `src/pages/Atlas.jsx` | Página pública: globo, textos, pinos, camadas, busca, filtros, lista, card e fallback sem WebGL. |
 | `src/pages/ManageAtlas.jsx` | Editor: pinos, textos e camadas, clique/arraste no globo, formulário, upload e vínculo de artigo. |
 | `src/components/atlas/TypeIcon.jsx` | Ícone lucide de cada tipo de pino. |
@@ -145,8 +147,9 @@ formulário e por `src/lib/atlas.js`.
   `defaultVisible` e de `opacity`; se uma camada nova aparecer em tempo real, ela entra
   se `defaultVisible` for verdadeiro.
 - **Empilhamento:** cada camada ativa é uma fonte `image`/raster do MapLibre logo acima
-  da textura base e abaixo dos marcadores HTML de pinos e textos; a ordem visual segue o
-  campo `order`. Trocar a imagem de uma camada recarrega a fonte correspondente.
+  da textura base, abaixo da camada de iluminação (`atlas-lighting`) e dos marcadores HTML
+  de pinos e textos; a ordem visual segue o campo `order`. Trocar a imagem de uma camada
+  recarrega a fonte correspondente.
 - **Sem WebGL:** o fallback estático empilha as mesmas imagens Mercator entre a prévia
   do mapa e os pinos/textos, com a mesma ordem e opacidade.
 - **Arte e script:** a arte de entrada é equiretangular 2:1 (ex.: 8192×4096), **PNG/WebP
@@ -230,8 +233,21 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
 ## Como o mapa funciona
 
 - **MapLibre GL JS v6** com projeção `globe`, uma fonte `image` usando a textura Mercator
-  entre −85,0511° e +85,0511° de latitude, atmosfera e céu escuro. O canvas é transparente
-  e o campo de estrelas aparece pelo CSS `.atlas-space`.
+  entre −85,0511° e +85,0511° de latitude e céu escuro. O canvas é transparente e o campo
+  de estrelas aparece pelo CSS `.atlas-space`. A atmosfera nativa do MapLibre fica
+  desligada (`atmosphere-blend: 0`) para não lavar o mapa; o `light` do estilo usa o mesmo
+  vetor de luz da iluminação, preso à câmera (`anchor: 'viewport'`).
+- **Iluminação presa à câmera (`src/lib/atlasLighting.js`):** o sol fica junto à câmera,
+  um pouco acima e à esquerda, então o lado visível está sempre de “dia” e uma sombra suave
+  acompanha o giro na borda direita/baixo-direita, no estilo Google Earth. É uma camada
+  `custom` do MapLibre (`atlas-lighting`, `renderingMode: '3d'`) desenhada com a mesma
+  matriz do globo: a primeira passada escurece o framebuffer (preto com alfa
+  pré-multiplicado) cobrindo textura base e camadas raster; a segunda desenha um halo de
+  atmosfera aditivo em espaço de tela, mais forte do lado do sol. Pinos, textos, card e
+  controles são HTML por cima do canvas e não recebem sombreamento. A iluminação é aplicada
+  só em runtime — não é gravada na textura nem nas artes das camadas — e o fallback sem
+  WebGL não muda. A camada entra automaticamente em `createAtlasMap` (`style.load`/`load`)
+  e `syncAtlasLayers` insere/move as camadas raster antes dela.
 - O worker do MapLibre é apontado explicitamente (`setWorkerUrl`) com o arquivo empacotado
   pelo Vite (`maplibre-gl-worker.mjs?url`), funcionando em dev e no build.
 - **Pinos são marcadores HTML** (`.atlas-pin`), com ícone SVG inline, cor do tipo, rótulo
@@ -240,9 +256,10 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
 - **Textos do mapa** são marcadores HTML (`.atlas-label`) ancorados no centro da
   coordenada, com o mesmo `opacityWhenCovered: 0`; ficam em `z-index` abaixo dos pinos.
 - **Camadas de imagem** são fontes `image`/raster do MapLibre (ids `atlas-layer-*`)
-  adicionadas acima da textura base por `syncAtlasLayers`, na ordem de `order`, com
-  `raster-opacity` igual à opacidade da sessão (ou à padrão) e `raster-fade-duration: 0`.
-  São removidas do mapa quando desligadas e recarregadas quando a imagem muda.
+  adicionadas acima da textura base por `syncAtlasLayers`, abaixo de `atlas-lighting`, na
+  ordem de `order`, com `raster-opacity` igual à opacidade da sessão (ou à padrão) e
+  `raster-fade-duration: 0`. São removidas do mapa quando desligadas e recarregadas quando
+  a imagem muda.
 - Em telas largas o globo é centralizado no espaço à direita do painel
   (`map.setPadding({ left: 352 })`); no celular o painel começa recolhido e recolhe ao
   escolher um pino.
@@ -306,5 +323,6 @@ firebase deploy --only firestore:rules --project universe-wiki
 node scripts/test-geo.mjs     # validação, coordenadas, Mercator, busca, filtros, contagem, textos e minZoom
 node scripts/test-lod.mjs     # faixas de zoom, limiares padrão, prioridades e anti-colisão
 node scripts/test-layers.mjs  # slug, validação, opacidade, ordem, padrões e busca das camadas
+node scripts/test-lighting.mjs # vetor de luz, matrizes, malha, sombra e projeção do halo
 npm run build                 # gera o bundle (Atlas e ManageAtlas em chunks separados)
 ```

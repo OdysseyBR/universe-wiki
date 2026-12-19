@@ -15,6 +15,10 @@ import {
   resolveCollisions,
 } from '../../shared/atlasLod'
 import { resolveLayerOpacity, sortLayers } from '../../shared/atlasLayers'
+import {
+  ATLAS_LIGHTING_LAYER_ID, ATLAS_LIGHT_DIRECTION,
+  createAtlasLightingLayer, mapLightPositionFor,
+} from './atlasLighting'
 
 // O MapLibre descobre o worker pela URL do próprio módulo; com Vite (dev e
 // build) o arquivo é empacotado em outro lugar, então apontamos explicitamente.
@@ -82,6 +86,14 @@ export function atlasStyle() {
         },
       },
     ],
+    // O mesmo vetor de luz da camada `atlas-lighting`, preso à câmera
+    // (`anchor: 'viewport'`), para a atmosfera brilhar no lado iluminado.
+    light: {
+      anchor: 'viewport',
+      position: mapLightPositionFor(ATLAS_LIGHT_DIRECTION),
+      color: '#ffffff',
+      intensity: 0.5,
+    },
     sky: {
       'sky-color': '#04070d',
       'horizon-color': '#0b1d2a',
@@ -89,14 +101,16 @@ export function atlasStyle() {
       'fog-ground-blend': 0.55,
       'horizon-fog-blend': 0.55,
       'sky-horizon-blend': 0.55,
-      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 4, 0.9, 7, 0],
+      // A atmosfera nativa (sol/`sky`) fica desligada: o brilho de borda e a
+      // sombra são desenhados pela camada `atlas-lighting`, presos à câmera.
+      'atmosphere-blend': 0,
     },
     projection: { type: 'globe' },
   }
 }
 
 export function createAtlasMap(container, options = {}) {
-  return new MapLibreMap({
+  const map = new MapLibreMap({
     container,
     style: atlasStyle(),
     center: [0, 18],
@@ -109,6 +123,17 @@ export function createAtlasMap(container, options = {}) {
     touchPitch: false,
     ...options,
   })
+  // A iluminação entra assim que o estilo (e o canvas WebGL) está pronto.
+  // Com estilo inline o `style.load` pode disparar já dentro do construtor,
+  // então o `load` garante a camada; `style.load` cobre recarregamentos.
+  const ensureLighting = () => {
+    if (!map.getLayer(ATLAS_LIGHTING_LAYER_ID)) {
+      map.addLayer(createAtlasLightingLayer())
+    }
+  }
+  map.on('style.load', ensureLighting)
+  map.on('load', ensureLighting)
+  return map
 }
 
 // ─── Camadas de imagens sobre o globo ───────────────────────────────────────
@@ -141,6 +166,12 @@ function toOpacityMap(opacities) {
   if (!opacities) return new Map()
   if (opacities instanceof Map) return opacities
   return new Map(Object.entries(opacities))
+}
+
+// As camadas raster ficam sempre abaixo da iluminação para receberem a mesma
+// sombra do globo; se a iluminação ainda não foi adicionada, entram no topo.
+function beforeLightingId(map) {
+  return map.getLayer(ATLAS_LIGHTING_LAYER_ID) ? ATLAS_LIGHTING_LAYER_ID : undefined
 }
 
 function currentLayerOrder(map) {
@@ -206,7 +237,7 @@ export function syncAtlasLayers(map, layers = [], { activeIds = null, opacities 
           'raster-fade-duration': 0,
           'raster-resampling': 'linear',
         },
-      })
+      }, beforeLightingId(map))
     } else {
       map.setPaintProperty(layerId, 'raster-opacity', resolveLayerOpacity(layer, opacityMap.get(layer.id)))
     }
@@ -220,7 +251,7 @@ export function syncAtlasLayers(map, layers = [], { activeIds = null, opacities 
   if (current.join('|') !== wanted.join('|')) {
     for (const layer of desired) {
       const { layerId } = idsForLayer(layer.id)
-      if (map.getLayer(layerId)) map.moveLayer(layerId)
+      if (map.getLayer(layerId)) map.moveLayer(layerId, beforeLightingId(map))
     }
   }
 }

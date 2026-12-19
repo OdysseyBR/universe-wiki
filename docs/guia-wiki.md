@@ -515,6 +515,12 @@ e editor administrativo.
   só da sessão (não vai para URL nem Firestore), partindo de `defaultVisible`.
   As imagens vêm do repositório (`/atlas/layers/<slug>.webp`), geradas por
   `scripts/prepare-atlas-layer.mjs` a partir da arte 2:1 com transparência.
+- **Iluminação e atmosfera (`src/lib/atlasLighting.js`):** o globo WebGL recebe
+  luz presa à câmera (sol um pouco acima e à esquerda): o lado visível fica
+  sempre de dia e a sombra suave acompanha o giro na borda direita/baixo-direita,
+  além de um halo de atmosfera sutil, via camada custom `atlas-lighting` sobre a
+  textura e as camadas raster. Pinos, textos e controles HTML não são afetados;
+  a atmosfera nativa do MapLibre fica desligada e o fallback sem WebGL não muda.
 - **Página pública:** `/atlas` aceita `?lugar=<id>` para abrir um pino direto.
   Busca, filtros e lista **não dependem do zoom** (mostram todos os pinos);
   clicar num resultado voa até o pino e mantém o selecionado visível. Sem
@@ -538,7 +544,8 @@ e editor administrativo.
   filtros), `shared/atlasLod.js` (faixas, limiares, prioridades, anti-colisão),
   `shared/atlasLayers.js` (camadas: validação, ordem, opacidade, busca),
   `src/lib/atlas.js` (Firestore), `src/lib/atlasMap.js` (estilo do globo,
-  camadas raster e aplicação do LOD), `src/components/atlas/LayersControl.jsx`,
+  camadas raster e aplicação do LOD), `src/lib/atlasLighting.js` (iluminação
+  presa à câmera e halo de atmosfera), `src/components/atlas/LayersControl.jsx`,
   `src/pages/Atlas.jsx`, `src/pages/ManageAtlas.jsx`.
 
 Detalhes completos (tabelas de tipos, prioridades, editor) em
@@ -1046,6 +1053,7 @@ node scripts/test-mobile.mjs          # app mobile + shared (contentblocks, time
 node scripts/test-geo.mjs             # geografia do Atlas
 node scripts/test-lod.mjs             # zoom/LOD e anti-colisão do Atlas
 node scripts/test-layers.mjs          # camadas do Atlas
+node scripts/test-lighting.mjs        # iluminação do globo do Atlas
 node scripts/test-wikilink.mjs        # menções por código
 node scripts/test-api.mjs             # funções /api
 node scripts/test-route.mjs           # rotas
