@@ -506,8 +506,9 @@ e editor administrativo.
 - **Textos (`labels`):** `text`, `lat`, `lon`, `size` (`small`/`medium`/
   `large`), `color` (`claro`/`dourado`/`azul`) e `minZoom`; na página pública
   ficam abaixo dos pinos e não interceptam cliques.
-- **Camadas (`layers`):** imagens Mercator 2:1 com transparência exibidas
-  sobre o globo (Relevo, Fronteiras, Rotas Marítimas). Campos: `name`,
+- **Camadas (`layers`):** imagens Mercator 2:1 exibidas sobre o globo (Relevo,
+  Fronteiras, Rotas Marítimas e Placas Tectônicas; as três primeiras com transparência e
+  a das placas opaca, controlada pela opacidade). Campos: `name`,
   `description`, `image`, `opacity` (0,05–1, padrão 0,7), `defaultVisible` e
   `order` (menor embaixo). Várias podem ficar ativas ao mesmo tempo, cada uma
   com opacidade própria; **não têm regra de zoom**. O botão flutuante no canto

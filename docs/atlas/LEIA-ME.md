@@ -9,7 +9,7 @@ Arquivos desta pasta:
 | `template-guia.png` | Folha de referência 2560×1600 com título, prévia e instruções. |
 | `../../scripts/make-atlas-template.ps1` | Script que gera os três arquivos (PowerShell + System.Drawing). |
 | `Mapa_para_a_Wiki V4.png` | Arte master atual do globo (8192×4096, equiretangular 2:1). |
-| `Filtros/Relevo.png`, `Filtros/Fronteiras.png`, `Filtros/Rotas Mar.png` | Artes das camadas sobrepostas ao globo (8192×4096, RGBA, 2:1). |
+| `Filtros/Relevo.png`, `Filtros/Fronteiras.png`, `Filtros/Rotas Mar.png`, `Filtros/Placas Tectônicas.png` | Artes das camadas sobrepostas ao globo (8192×4096, RGBA, 2:1). |
 | `../../scripts/prepare-atlas-layer.mjs` | Converte uma arte de camada para WebP Mercator com transparência em `public/atlas/layers/`. |
 
 ## Ficha técnica
@@ -107,7 +107,13 @@ o alfa (amostragem com alfa pré-multiplicado, sem halos nas bordas). A saída f
 node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Relevo.png" relevo
 node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Fronteiras.png" fronteiras
 node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Rotas Mar.png" rotas-maritimas
+node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Placas Tectônicas.png" placas-tectonicas
 ```
+
+A arte das **Placas Tectônicas** é opaca (cobre o globo inteiro); por isso entra com
+opacidade padrão de 70%, misturando as cores das placas ao mapa base e podendo ser
+ajustada ou desligada no popover de camadas. As demais camadas usam fundo transparente
+para deixar a textura aparecer entre as feições.
 
 Depois de gerar o arquivo, cadastre/edite a camada em `/manage-atlas`, aba **Camadas**
 (nome exibido, descrição, imagem `/atlas/layers/<slug>.webp`, opacidade padrão, ordem e

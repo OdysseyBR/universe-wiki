@@ -5,7 +5,7 @@ textos do mapa cadastrados no Firestore, busca, filtros por tipo e um editor
 administrativo. O **zoom é o eixo central**: com o globo afastado nada aparece; ao
 aproximar, pinos e textos vão surgindo conforme a escala de cada item, e a anti-colisão
 decide o que cabe na tela. Sobre o globo também é possível ligar **camadas de imagem**
-(relevo, fronteiras, rotas marítimas etc.), cada uma com opacidade própria. A lógica
+(relevo, fronteiras, rotas marítimas, placas tectônicas etc.), cada uma com opacidade própria. A lógica
 geográfica fica em `shared/geo.js`, a de zoom/níveis de detalhe em
 `shared/atlasLod.js` e a das camadas em `shared/atlasLayers.js` (módulos **puros**, sem
 React/Firebase), para serem reaproveitados pelo site, pelas funções da Vercel e pelo
@@ -119,7 +119,7 @@ tamanho maior tem prioridade no desempate.
 ## Camadas de imagem (`layers`)
 
 Além dos pinos e textos, o atlas exibe **imagens sobrepostas ao globo** — relevo,
-fronteiras, rotas marítimas etc. Cada documento da coleção `layers` guarda:
+fronteiras, rotas marítimas, placas tectônicas etc. Cada documento da coleção `layers` guarda:
 
 | Campo | Obrigatório | Observação |
 | --- | --- | --- |
@@ -162,6 +162,7 @@ formulário e por `src/lib/atlas.js`.
 node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Relevo.png" relevo
 node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Fronteiras.png" fronteiras
 node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Rotas Mar.png" rotas-maritimas
+node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Placas Tectônicas.png" placas-tectonicas
 ```
 
   O slug vem do nome do arquivo quando omitido (`"Rotas Marítimas.png"` →
@@ -176,6 +177,7 @@ Conjunto inicial publicado no repositório:
 | Relevo | `/atlas/layers/relevo.webp` | 1 | 60% | sim |
 | Fronteiras | `/atlas/layers/fronteiras.webp` | 2 | 70% | não |
 | Rotas Marítimas | `/atlas/layers/rotas-maritimas.webp` | 3 | 80% | não |
+| Placas Tectônicas | `/atlas/layers/placas-tectonicas.webp` | 4 | 70% | não |
 
 ## Zoom e níveis de detalhe (LOD)
 
@@ -213,7 +215,9 @@ escolher um pino é **3,2**. As faixas exibidas no indicador são:
   como referência. Os scripts de textura e prévia usam automaticamente o `Mapa*.png` mais
   recente de `docs/atlas` (pela data de modificação).
 - As artes das camadas ficam em `docs/atlas/Filtros/` (`Relevo.png`, `Fronteiras.png`,
-  `Rotas Mar.png`), no mesmo enquadramento 2:1 da textura master, com transparência.
+  `Rotas Mar.png`, `Placas Tectônicas.png`), no mesmo enquadramento 2:1 da textura master;
+  as três primeiras têm transparência e a das placas tectônicas é uma arte opaca de corpo
+  inteiro (o slider de opacidade controla o quanto ela cobre o mapa base).
 - A ficha técnica para editar no Photoshop está em `docs/atlas/LEIA-ME.md`; o template
   vazio é gerado por `scripts/make-atlas-template.ps1`.
 - O MapLibre projeta fontes de imagem em Mercator; por isso a textura web é
