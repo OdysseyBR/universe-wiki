@@ -1,9 +1,10 @@
-// ─── Atlas (coleções `places` e `labels`) ───────────────────────────────────
+// ─── Atlas (coleções `places`, `labels` e `layers`) ─────────────────────────
 // Cada pino é um documento com nome, tipo e coordenadas geográficas. Cada
 // texto do mapa (label) é um documento independente com texto, tamanho, cor e
-// coordenadas. O vínculo de um pino com um artigo é OPCIONAL: guardamos
-// código, id e título para a página pública não precisar carregar todos os
-// artigos só para montar o link.
+// coordenadas. Cada camada (layer) é uma imagem Mercator 2:1 com transparência
+// exibida por cima do globo. O vínculo de um pino com um artigo é OPCIONAL:
+// guardamos código, id e título para a página pública não precisar carregar
+// todos os artigos só para montar o link.
 
 import {
   collection, doc, addDoc, updateDoc, deleteDoc, getDocs,
@@ -11,15 +12,21 @@ import {
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { validatePlace, validateLabel } from '../../shared/geo'
+import { validateLayer } from '../../shared/atlasLayers'
 
 export const PLACES_COLLECTION = 'places'
 export const LABELS_COLLECTION = 'labels'
+export const LAYERS_COLLECTION = 'layers'
 
 function toPlace(d) {
   return { id: d.id, ...d.data() }
 }
 
 function toLabel(d) {
+  return { id: d.id, ...d.data() }
+}
+
+function toLayer(d) {
   return { id: d.id, ...d.data() }
 }
 
@@ -97,4 +104,38 @@ export async function updateLabel(id, data) {
 
 export async function deleteLabel(id) {
   return deleteDoc(doc(db, LABELS_COLLECTION, id))
+}
+
+// ── Camadas de imagem sobre o globo (layers) ───────────────────────────────
+
+export function subscribeLayers(callback, onError) {
+  return onSnapshot(
+    query(collection(db, LAYERS_COLLECTION), orderBy('order')),
+    snap => callback(snap.docs.map(toLayer)),
+    onError
+  )
+}
+
+export async function getLayers() {
+  const snap = await getDocs(query(collection(db, LAYERS_COLLECTION), orderBy('order')))
+  return snap.docs.map(toLayer)
+}
+
+export async function createLayer(data) {
+  return addDoc(collection(db, LAYERS_COLLECTION), {
+    ...checked(data, validateLayer, 'Camada inválida.'),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  })
+}
+
+export async function updateLayer(id, data) {
+  return updateDoc(doc(db, LAYERS_COLLECTION, id), {
+    ...checked(data, validateLayer, 'Camada inválida.'),
+    updatedAt: serverTimestamp(),
+  })
+}
+
+export async function deleteLayer(id) {
+  return deleteDoc(doc(db, LAYERS_COLLECTION, id))
 }

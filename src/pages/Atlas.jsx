@@ -6,18 +6,22 @@ import {
 } from 'lucide-react'
 import Seo from '../components/Seo'
 import TypeIcon from '../components/atlas/TypeIcon'
+import LayersControl from '../components/atlas/LayersControl'
 import { useAuth } from '../contexts/AuthContext'
-import { subscribePlaces, subscribeLabels } from '../lib/atlas'
+import { subscribePlaces, subscribeLabels, subscribeLayers } from '../lib/atlas'
 import {
   createAtlasMap, createPlaceMarker, createLabelMarker,
   updatePlaceMarker, updateLabelMarker, applyAtlasLod, onMapMove,
-  supportsWebGL, ATLAS_PREVIEW_URL,
+  supportsWebGL, ATLAS_PREVIEW_URL, syncAtlasLayers,
 } from '../lib/atlasMap'
 import {
   ATLAS_INITIAL_ZOOM, PLACE_TYPES, PLACE_TYPE_IDS, getPlaceType, getLabelSize, getLabelColor,
   formatCoordinates, filterPlaces, countPlacesByType, latLonToMercator,
 } from '../../shared/geo'
 import { ATLAS_FOCUS_ZOOM, getZoomBand, formatZoom, resolvePinMinZoom } from '../../shared/atlasLod'
+import {
+  getDefaultActiveLayerIds, normalizeLayerOpacity, resolveLayerOpacity, sortLayers,
+} from '../../shared/atlasLayers'
 
 const PANEL = 'border border-white/10 bg-[#08111b]/95 shadow-2xl backdrop-blur'
 // Em telas largas o painel fixo ocupa a esquerda; o globo é centralizado no
@@ -31,6 +35,10 @@ export default function Atlas() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [places, setPlaces] = useState([])
   const [labels, setLabels] = useState([])
+  const [layers, setLayers] = useState([])
+  const [activeLayerIds, setActiveLayerIds] = useState(() => new Set())
+  const [layerOpacities, setLayerOpacities] = useState(() => new Map())
+  const [layersOpen, setLayersOpen] = useState(false)
   const [placesLoaded, setPlacesLoaded] = useState(false)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState(() => !supportsWebGL())
@@ -54,6 +62,7 @@ export default function Atlas() {
   const widePaddingRef = useRef(null)
   const applyLodRef = useRef(() => {})
   const zoomDisplayRef = useRef({ zoom: 0, bandId: '' })
+  const knownLayerIdsRef = useRef(null)
 
   const urlPlaceId = searchParams.get('lugar') || ''
 
@@ -90,6 +99,45 @@ export default function Atlas() {
     const unsub = subscribeLabels(
       setLabels,
       error => console.error('Atlas: falha ao carregar os textos do mapa.', error)
+    )
+    return () => unsub()
+  }, [])
+
+  // ── Camadas de imagem (tempo real) ───────────────────────────────────────
+  // A primeira carga define as camadas ativas por `defaultVisible` e guarda a
+  // opacidade padrão de cada uma. Depois disso, a seleção é só da sessão: o
+  // usuário liga/desliga e ajusta opacidades sem gravar nada.
+  useEffect(() => {
+    const unsub = subscribeLayers(
+      list => {
+        setLayers(list)
+        const ids = new Set(list.map(layer => layer.id))
+        if (knownLayerIdsRef.current === null) {
+          knownLayerIdsRef.current = ids
+          setActiveLayerIds(new Set(getDefaultActiveLayerIds(list)))
+          setLayerOpacities(new Map(list.map(layer => [layer.id, normalizeLayerOpacity(layer.opacity)])))
+          return
+        }
+        const known = knownLayerIdsRef.current
+        knownLayerIdsRef.current = ids
+        setActiveLayerIds(prev => {
+          const next = new Set()
+          for (const id of prev) if (ids.has(id)) next.add(id)
+          for (const layer of list) {
+            if (!known.has(layer.id) && layer.defaultVisible) next.add(layer.id)
+          }
+          return next
+        })
+        setLayerOpacities(prev => {
+          const next = new Map()
+          for (const [id, value] of prev) if (ids.has(id)) next.set(id, value)
+          for (const layer of list) {
+            if (!next.has(layer.id)) next.set(layer.id, normalizeLayerOpacity(layer.opacity))
+          }
+          return next
+        })
+      },
+      error => console.error('Atlas: falha ao carregar as camadas.', error)
     )
     return () => unsub()
   }, [])
@@ -200,6 +248,7 @@ export default function Atlas() {
     [places, query, activeTypes]
   )
   const counts = useMemo(() => countPlacesByType(places), [places])
+  const sortedLayers = useMemo(() => sortLayers(layers), [layers])
   const selectedPlace = selectedId ? places.find(p => p.id === selectedId) || null : null
 
   function toggleType(id) {
@@ -214,6 +263,37 @@ export default function Atlas() {
   function clearFilters() {
     setQuery('')
     setActiveTypes(new Set(PLACE_TYPE_IDS))
+  }
+
+  // ── Camadas: ativação e opacidade (estado local) ─────────────────────────
+  function toggleLayer(id) {
+    const layer = layers.find(item => item.id === id)
+    if (!layer) return
+    setLayerOpacities(prev => {
+      if (prev.has(id)) return prev
+      const next = new Map(prev)
+      next.set(id, normalizeLayerOpacity(layer.opacity))
+      return next
+    })
+    setActiveLayerIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function changeLayerOpacity(id, percent) {
+    const value = normalizeLayerOpacity(Number(percent) / 100)
+    setLayerOpacities(prev => {
+      const next = new Map(prev)
+      next.set(id, value)
+      return next
+    })
+  }
+
+  function disableAllLayers() {
+    setActiveLayerIds(new Set())
   }
 
   // ── Marcadores ───────────────────────────────────────────────────────────
@@ -270,6 +350,16 @@ export default function Atlas() {
     }
   }, [labels, mapReady, mapError])
 
+  // ── Camadas de imagem sobre o globo ──────────────────────────────────────
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || mapError) return
+    syncAtlasLayers(map, layers, {
+      activeIds: activeLayerIds,
+      opacities: layerOpacities,
+    })
+  }, [layers, activeLayerIds, layerOpacities, mapReady, mapError])
+
   // ── Zoom como eixo central: visibilidade por zoom + anti-colisão ─────────
   // O pino selecionado fica sempre visível; os demais aparecem conforme o
   // zoom mínimo e só se não colidirem com um item de maior prioridade.
@@ -306,11 +396,14 @@ export default function Atlas() {
 
   useEffect(() => {
     function onKey(event) {
-      if (event.key === 'Escape') selectPlace('')
+      if (event.key !== 'Escape') return
+      // Fecha primeiro o popover das camadas; depois o card do lugar.
+      if (layersOpen) { setLayersOpen(false); return }
+      selectPlace('')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectPlace])
+  }, [selectPlace, layersOpen])
 
   function resetView() {
     const map = mapRef.current
@@ -327,7 +420,17 @@ export default function Atlas() {
       />
 
       {mapError
-        ? <AtlasFallback places={visiblePlaces} labels={labels} selectedId={selectedId} onSelect={selectPlace} />
+        ? (
+          <AtlasFallback
+            places={visiblePlaces}
+            labels={labels}
+            layers={sortedLayers}
+            activeIds={activeLayerIds}
+            opacities={layerOpacities}
+            selectedId={selectedId}
+            onSelect={selectPlace}
+          />
+        )
         : <div ref={containerRef} className="atlas-space atlas-map" />}
 
       {/* Painel de busca, filtros e resultados */}
@@ -474,24 +577,38 @@ export default function Atlas() {
         />
       )}
 
-      {/* Controles do globo */}
-      {!mapError && (
-        <div className="absolute bottom-4 right-3 z-20 flex flex-col overflow-hidden rounded-lg border border-white/10 bg-[#08111b]/90 shadow-lg">
-          <div className="pointer-events-none border-b border-white/10 bg-white/5 px-2 py-1.5 text-center" title={`Zoom ${formatZoom(zoomInfo.zoom)} — ${zoomInfo.band.label}`}>
-            <div className="text-[11px] font-semibold leading-none text-white/85">{formatZoom(zoomInfo.zoom)}×</div>
-            <div className="mt-1 text-[8px] font-semibold uppercase tracking-wider text-white/45">{zoomInfo.band.label}</div>
+      {/* Controles do globo (camadas + zoom) */}
+      <div className="absolute bottom-4 right-3 z-20 flex flex-col items-end gap-2">
+        {sortedLayers.length > 0 && (
+          <LayersControl
+            layers={sortedLayers}
+            activeIds={activeLayerIds}
+            opacities={layerOpacities}
+            open={layersOpen}
+            onOpenChange={setLayersOpen}
+            onToggle={toggleLayer}
+            onOpacityChange={changeLayerOpacity}
+            onDisableAll={disableAllLayers}
+          />
+        )}
+        {!mapError && (
+          <div className="flex flex-col overflow-hidden rounded-lg border border-white/10 bg-[#08111b]/90 shadow-lg">
+            <div className="pointer-events-none border-b border-white/10 bg-white/5 px-2 py-1.5 text-center" title={`Zoom ${formatZoom(zoomInfo.zoom)} — ${zoomInfo.band.label}`}>
+              <div className="text-[11px] font-semibold leading-none text-white/85">{formatZoom(zoomInfo.zoom)}×</div>
+              <div className="mt-1 text-[8px] font-semibold uppercase tracking-wider text-white/45">{zoomInfo.band.label}</div>
+            </div>
+            <button type="button" onClick={() => mapRef.current?.zoomIn()} className="p-2.5 text-white/70 hover:bg-white/10 hover:text-white" title="Aproximar" aria-label="Aproximar">
+              <ZoomIn size={16} />
+            </button>
+            <button type="button" onClick={() => mapRef.current?.zoomOut()} className="border-t border-white/10 p-2.5 text-white/70 hover:bg-white/10 hover:text-white" title="Afastar" aria-label="Afastar">
+              <ZoomOut size={16} />
+            </button>
+            <button type="button" onClick={resetView} className="border-t border-white/10 p-2.5 text-white/50 hover:bg-white/10 hover:text-white" title="Voltar à visão inicial" aria-label="Voltar à visão inicial">
+              <RotateCcw size={14} />
+            </button>
           </div>
-          <button type="button" onClick={() => mapRef.current?.zoomIn()} className="p-2.5 text-white/70 hover:bg-white/10 hover:text-white" title="Aproximar" aria-label="Aproximar">
-            <ZoomIn size={16} />
-          </button>
-          <button type="button" onClick={() => mapRef.current?.zoomOut()} className="border-t border-white/10 p-2.5 text-white/70 hover:bg-white/10 hover:text-white" title="Afastar" aria-label="Afastar">
-            <ZoomOut size={16} />
-          </button>
-          <button type="button" onClick={resetView} className="border-t border-white/10 p-2.5 text-white/50 hover:bg-white/10 hover:text-white" title="Voltar à visão inicial" aria-label="Voltar à visão inicial">
-            <RotateCcw size={14} />
-          </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {!mapError && (
         <div className={`pointer-events-none absolute bottom-3 left-3 right-20 z-10 rounded-full border border-white/10 bg-[#04070d]/60 px-3 py-1 text-center text-[10px] text-white/40 backdrop-blur md:left-1/2 md:right-auto md:-translate-x-1/2 md:whitespace-nowrap ${!selectedPlace && zoomInfo.band.id === 'world' ? '' : 'hidden md:block'}`}>
@@ -549,12 +666,24 @@ function PlaceCard({ place, isAdmin, onClose }) {
   )
 }
 
-function AtlasFallback({ places, labels, selectedId, onSelect }) {
+function AtlasFallback({ places, labels, layers, activeIds, opacities, selectedId, onSelect }) {
+  const activeLayers = layers.filter(layer => activeIds.has(layer.id))
   return (
     <div className="absolute inset-0 overflow-auto bg-[#04070d] p-3 lg:pl-[364px]">
       <div className="mx-auto max-w-4xl">
         <div className="relative overflow-hidden rounded-lg border border-white/10 bg-[#08111b]">
           <img src={ATLAS_PREVIEW_URL} alt="Mapa de Valenmor" className="block w-full select-none" draggable={false} />
+          {activeLayers.map(layer => (
+            <img
+              key={layer.id}
+              src={layer.image}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
+              style={{ opacity: resolveLayerOpacity(layer, opacities.get(layer.id)) }}
+            />
+          ))}
           {labels.map(label => {
             const pos = latLonToMercator(label.lat, label.lon)
             const size = getLabelSize(label.size)
@@ -596,7 +725,7 @@ function AtlasFallback({ places, labels, selectedId, onSelect }) {
           })}
         </div>
         <p className="mt-2 text-center text-[10px] text-white/40">
-          Seu navegador não suporta WebGL — mostrando o mapa estático. A busca e os filtros continuam funcionando.
+          Seu navegador não suporta WebGL — mostrando o mapa estático. Busca, filtros e camadas continuam funcionando.
         </p>
       </div>
     </div>

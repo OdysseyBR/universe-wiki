@@ -127,7 +127,7 @@ As rotas reais estão em `src/App.jsx`. Rotas administrativas usam
 | `/maps/:id` | `MapView.jsx` | Público | Mapa com marcadores clicáveis ligados a artigos |
 | `/glossary` | `Glossary.jsx` | Público | Glossário A–Z dos artigos publicados + termos da wiki |
 | `/about` | `About.jsx` | Público | Sobre a wiki, como navegar e recursos |
-| `/manage-atlas` | `ManageAtlas.jsx` | Admin | Editor do atlas (pinos e textos); `?pino=<id>` / `?texto=<id>` |
+| `/manage-atlas` | `ManageAtlas.jsx` | Admin | Editor do atlas (pinos, textos e camadas); `?pino=<id>` / `?texto=<id>` / `?camada=<id>` |
 | `/manage-maps` | `ManageMaps.jsx` | Admin | Lista/gestão de mapas |
 | `/manage-maps/new` | `MapEditor.jsx` | Admin | Novo mapa |
 | `/manage-maps/:id` | `MapEditor.jsx` | Admin | Editar mapa |
@@ -488,8 +488,9 @@ Detalhes em [`docs/assistente-ia.md`](assistente-ia.md).
 ### 4.9 Atlas de Valenmor (`/atlas`)
 
 O atlas é o “Google Maps do universo”: um **globo 3D** do planeta **Valenmor**
-(MapLibre GL JS v6, projeção `globe`) com pinos (`places`) e textos livres
-(`labels`) salvos no Firestore, busca, filtros e editor administrativo.
+(MapLibre GL JS v6, projeção `globe`) com pinos (`places`), textos livres
+(`labels`) e camadas de imagem (`layers`) salvos no Firestore, busca, filtros
+e editor administrativo.
 
 - **Zoom como eixo central (`shared/atlasLod.js`):** zoom de **0,65 a 7**,
   visão inicial **1,45** (globo inteiro), foco ao escolher um item **3,2**.
@@ -505,26 +506,40 @@ O atlas é o “Google Maps do universo”: um **globo 3D** do planeta **Valenmo
 - **Textos (`labels`):** `text`, `lat`, `lon`, `size` (`small`/`medium`/
   `large`), `color` (`claro`/`dourado`/`azul`) e `minZoom`; na página pública
   ficam abaixo dos pinos e não interceptam cliques.
+- **Camadas (`layers`):** imagens Mercator 2:1 com transparência exibidas
+  sobre o globo (Relevo, Fronteiras, Rotas Marítimas). Campos: `name`,
+  `description`, `image`, `opacity` (0,05–1, padrão 0,7), `defaultVisible` e
+  `order` (menor embaixo). Várias podem ficar ativas ao mesmo tempo, cada uma
+  com opacidade própria; **não têm regra de zoom**. O botão flutuante no canto
+  inferior direito do globo abre o popover com switches e sliders; o estado é
+  só da sessão (não vai para URL nem Firestore), partindo de `defaultVisible`.
+  As imagens vêm do repositório (`/atlas/layers/<slug>.webp`), geradas por
+  `scripts/prepare-atlas-layer.mjs` a partir da arte 2:1 com transparência.
 - **Página pública:** `/atlas` aceita `?lugar=<id>` para abrir um pino direto.
   Busca, filtros e lista **não dependem do zoom** (mostram todos os pinos);
   clicar num resultado voa até o pino e mantém o selecionado visível. Sem
-  WebGL, há fallback com imagem estática `valenmor-preview.webp` e pinos em
-  Mercator.
-- **Editor (`/manage-atlas`, admin):** abas Pinos e Textos, clique/arraste no
-  globo para posicionar, formulário com validação (`shared/geo.js`), upload de
-  imagem para `universe-wiki/atlas` (JPG/PNG/WEBP até 2 MB) ou URL, vínculo
-  com artigo, slider de `minZoom` opcional (automático ou personalizado) e
-  botão **Prévia pública** para ver exatamente as regras de zoom/anti-colisão
-  da página pública. Também aceita `?pino=<id>` e `?texto=<id>`.
-- **Textura:** arte master equiretangular em `docs/atlas/Mapa Segunda
-  Versão.png` (a Primeira Versão fica na pasta como referência);
+  WebGL, há fallback com imagem estática `valenmor-preview.webp`, camadas
+  ativas empilhadas por cima e pinos em Mercator.
+- **Editor (`/manage-atlas`, admin):** abas Pinos, Textos e Camadas,
+  clique/arraste no globo para posicionar, formulário com validação
+  (`shared/geo.js`/`shared/atlasLayers.js`), upload de imagem de pino para
+  `universe-wiki/atlas` (JPG/PNG/WEBP até 2 MB) ou URL, vínculo com artigo,
+  slider de `minZoom` opcional (automático ou personalizado), prévia da camada
+  em edição no globo e botão **Prévia pública** para ver exatamente as regras
+  de zoom/anti-colisão da página pública. Também aceita `?pino=<id>`,
+  `?texto=<id>` e `?camada=<id>`.
+- **Textura:** arte master equiretangular em `docs/atlas/Mapa_para_a_Wiki
+  V4.png` (versões anteriores ficam na pasta como referência);
   `scripts/prepare-atlas-texture.mjs` gera a textura web
-  Mercator (`public/atlas/valenmor.webp` 4096×2048) e a miniatura;
-  `scripts/make-atlas-stars.mjs` gera o fundo estrelado.
+  Mercator (`public/atlas/valenmor.webp` 4096×2048) e a miniatura usando o
+  `Mapa*.png` mais recente; `scripts/make-atlas-stars.mjs` gera o fundo
+  estrelado.
 - **Módulos:** `shared/geo.js` (tipos, coordenadas, Mercator, validação, busca/
   filtros), `shared/atlasLod.js` (faixas, limiares, prioridades, anti-colisão),
-  `src/lib/atlas.js` (Firestore), `src/lib/atlasMap.js` (estilo do globo e
-  aplicação do LOD), `src/pages/Atlas.jsx`, `src/pages/ManageAtlas.jsx`.
+  `shared/atlasLayers.js` (camadas: validação, ordem, opacidade, busca),
+  `src/lib/atlas.js` (Firestore), `src/lib/atlasMap.js` (estilo do globo,
+  camadas raster e aplicação do LOD), `src/components/atlas/LayersControl.jsx`,
+  `src/pages/Atlas.jsx`, `src/pages/ManageAtlas.jsx`.
 
 Detalhes completos (tabelas de tipos, prioridades, editor) em
 [`docs/atlas.md`](atlas.md).
@@ -829,9 +844,10 @@ Detalhes em [`docs/relatos-de-erros.md`](relatos-de-erros.md).
 - Os mapas são exibidos em `/maps` e `/maps/:id` (ver 4.10).
 
 **Atlas (`/manage-atlas`):** ver 4.9 e [`docs/atlas.md`](atlas.md) — CRUD de
-pinos (`places`) e textos (`labels`), clique/arraste no globo, `minZoom`
-automático ou personalizado, upload de imagem, vínculo com artigos, abas Pinos
-e Textos com busca, e prévia pública.
+pinos (`places`), textos (`labels`) e camadas de imagem (`layers`),
+clique/arraste no globo, `minZoom` automático ou personalizado, upload de
+imagem de pino, vínculo com artigos, abas Pinos, Textos e Camadas com busca,
+prévia da camada em edição e prévia pública.
 
 ### 5.9 Ferramentas especiais (`/special`)
 
@@ -871,6 +887,7 @@ e **Rascunhos (admin)**.
 | `atlas/{atlasId}` | Configurações do atlas |
 | `places/{id}` | Pino do atlas: `name`, `type`, `lat`, `lon`, `description`, `image`, `articleId`, `articleCode`, `articleTitle`, `tags`, `minZoom`, `createdAt`, `updatedAt` |
 | `labels/{id}` | Texto do atlas: `text`, `lat`, `lon`, `size`, `color`, `minZoom`, `createdAt`, `updatedAt` |
+| `layers/{id}` | Camada do atlas: `name`, `description`, `image`, `opacity`, `defaultVisible`, `order`, `createdAt`, `updatedAt` |
 | `reports/{id}` | Relato de leitor (ver 5.6) |
 
 Timestamps são gravados com `serverTimestamp()` (cliente) ou `createdAt ==
@@ -881,10 +898,10 @@ tratados como publicados (`shared/articles.js`: `isDraft` só é `true` para
 ### 6.2 Regras do Firestore (`firestore.rules`)
 
 - **Leitura pública:** `articles`, `categories`, `universes`, `maps`, `atlas`,
-  `places`, `labels`.
+  `places`, `labels`, `layers`.
 - **Escrita:** somente o admin (`request.auth != null && request.auth.token.email
   == "dev.lucas.rafael@gmail.com"`) em articles, categories, universes, maps,
-  atlas, places e labels.
+  atlas, places, labels e layers.
 - **Revisões:** `articles/{id}/revisions/{revId}` — leitura e escrita somente
   admin.
 - **Relatos:** criação pública com validação estrita (chaves exatas, tamanhos,
@@ -1008,7 +1025,7 @@ celular. Compartilha com site, API e scripts os **módulos puros** de `shared/`:
 | `articlefile.js` | Formato JSON de artigo (importar/exportar) e sanitização |
 | `contentblocks.js` / `time.js` | Blocos de conteúdo e formatação de tempo compatíveis com o app |
 | `site.js` / `prerender.mjs` / `firestore.mjs` | Identidade do site, HTML de pré-render e acesso REST ao Firestore (servidor) |
-| `geo.js` / `atlasLod.js` | Geografia do Atlas (Valenmor) e regras de zoom/LOD/anti-colisão |
+| `geo.js` / `atlasLod.js` / `atlasLayers.js` | Geografia do Atlas (Valenmor), regras de zoom/LOD/anti-colisão e camadas de imagem |
 
 Detalhes do app em [`docs/app-mobile.md`](app-mobile.md) e
 `mobile/README.md`.
@@ -1028,6 +1045,7 @@ node scripts/test-articlefile.mjs     # importar/exportar artigo
 node scripts/test-mobile.mjs          # app mobile + shared (contentblocks, time, glossary…)
 node scripts/test-geo.mjs             # geografia do Atlas
 node scripts/test-lod.mjs             # zoom/LOD e anti-colisão do Atlas
+node scripts/test-layers.mjs          # camadas do Atlas
 node scripts/test-wikilink.mjs        # menções por código
 node scripts/test-api.mjs             # funções /api
 node scripts/test-route.mjs           # rotas
@@ -1035,8 +1053,8 @@ node scripts/test-route.mjs           # rotas
 
 Outros utilitários em `scripts/`: `prerender-home.mjs`, `crawler-view.mjs`,
 `preview-server.mjs`, `preview-atlas.mjs`, `generate-icons.mjs`,
-`prepare-atlas-texture.mjs`, `make-atlas-template.ps1`,
-`make-atlas-stars.mjs`.
+`prepare-atlas-texture.mjs`, `prepare-atlas-layer.mjs`,
+`make-atlas-template.ps1`, `make-atlas-stars.mjs`.
 
 ---
 
@@ -1047,7 +1065,7 @@ Outros utilitários em `scripts/`: `prerender-home.mjs`, `crawler-view.mjs`,
 | Documento | Assunto |
 | --- | --- |
 | `guia-wiki.md` (este) | Visão geral atualizada de toda a wiki + artigos em JSON |
-| `atlas.md` / `atlas/LEIA-ME.md` | Atlas de Valenmor: dados, zoom/LOD, editor e textura |
+| `atlas.md` / `atlas/LEIA-ME.md` | Atlas de Valenmor: dados, zoom/LOD, camadas, editor e textura |
 | `importar-exportar-artigo.md` | Guia anterior de importar/exportar; a **Parte 2** deste guia o consolida e corrige contra o código |
 | `assistente-ia.md` | Assistente de IA do leitor (`/ask`) |
 | `busca.md` | Busca (`shared/search.js`) |
@@ -1133,8 +1151,8 @@ O que **não** vai no arquivo:
 - imagens/áudio dentro do HTML do conteúdo;
 - células de coluna do tipo `image` nas tabelas (a coluna é preservada, a
   célula volta vazia para você reenviar a foto);
-- mapas (`maps`) e pinos/textos do Atlas (`places`/`labels`), que são
-  gerenciados nas próprias telas (`/manage-maps`, `/manage-atlas`).
+- mapas (`maps`) e pinos/textos/camadas do Atlas (`places`/`labels`/`layers`),
+  que são gerenciados nas próprias telas (`/manage-maps`, `/manage-atlas`).
 
 ## 3. O que entra e o que não entra no arquivo
 
@@ -1665,8 +1683,8 @@ arquivo e o detalhe do modelo Personagem citado na seção 4.5 da Parte 1).
 
 **E os mapas e o Atlas?**
 Não fazem parte do arquivo de artigo. Mapas são criados em **Gerir mapas**
-(`/manage-maps`, com imagem e marcadores); pinos e textos do Atlas em **Gerir
-atlas** (`/manage-atlas`).
+(`/manage-maps`, com imagem e marcadores); pinos, textos e camadas do Atlas
+em **Gerir atlas** (`/manage-atlas`).
 
 **Onde está a implementação e como testar?**
 `shared/articlefile.js` (parser/exportador/sanitização/limites) e

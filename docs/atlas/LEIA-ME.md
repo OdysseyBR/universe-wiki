@@ -8,6 +8,9 @@ Arquivos desta pasta:
 | `template-textura-preview.png` | Prévia 2048×1024 do overlay sobre um fundo pergaminho. |
 | `template-guia.png` | Folha de referência 2560×1600 com título, prévia e instruções. |
 | `../../scripts/make-atlas-template.ps1` | Script que gera os três arquivos (PowerShell + System.Drawing). |
+| `Mapa_para_a_Wiki V4.png` | Arte master atual do globo (8192×4096, equiretangular 2:1). |
+| `Filtros/Relevo.png`, `Filtros/Fronteiras.png`, `Filtros/Rotas Mar.png` | Artes das camadas sobrepostas ao globo (8192×4096, RGBA, 2:1). |
+| `../../scripts/prepare-atlas-layer.mjs` | Converte uma arte de camada para WebP Mercator com transparência em `public/atlas/layers/`. |
 
 ## Ficha técnica
 
@@ -79,6 +82,33 @@ Baseado no mapa atual, mas você pode ajustar:
 - **Middle Land** a leste: ~+55° a +135°.
 - **Frozen Lands** suavemente nos extremos norte/sul.
 - **Costura (±180°)** em mar aberto, no Grande Oceano.
+
+## Camadas de imagem (Filtros)
+
+As camadas (relevo, fronteiras, rotas marítimas…) são imagens **sobrepostas** à textura
+do globo, exibidas pelo visitante no botão de camadas do `/atlas`. Requisitos da arte:
+
+- **Equiretangular 2:1** (ex.: 8192×4096), no **mesmo enquadramento** da textura master
+  (`Mapa_para_a_Wiki V4.png`), para as feições caírem sobre os mesmos continentes;
+- **PNG ou WebP com canal alfa** (transparência): só as feições da camada aparecem; o
+  resto precisa ficar transparente;
+- bordas esquerda/direita casando no meridiano ±180°, como na textura base;
+- evitar detalhes acima de ±75° de latitude (zona de distorção extrema do globo).
+
+O MapLibre projeta as imagens em Mercator, então o script pré-distorce a arte e preserva
+o alfa (amostragem com alfa pré-multiplicado, sem halos nas bordas). A saída fica em
+`public/atlas/layers/<slug>.webp` (4096×2048) e o manifesto do editor
+(`src/generated/atlasLayerFiles.json`) é atualizado:
+
+```powershell
+node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Relevo.png" relevo
+node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Fronteiras.png" fronteiras
+node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Rotas Mar.png" rotas-maritimas
+```
+
+Depois de gerar o arquivo, cadastre/edite a camada em `/manage-atlas`, aba **Camadas**
+(nome exibido, descrição, imagem `/atlas/layers/<slug>.webp`, opacidade padrão, ordem e
+“Ativar por padrão”). Não há upload de camadas pelo editor: a imagem vem do repositório.
 
 ## Regerar o template
 

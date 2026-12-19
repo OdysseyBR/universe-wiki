@@ -2,21 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   ChevronRight, Plus, Pencil, Trash2, Search, X, Crosshair, Loader2,
-  ImagePlus, Link2, Globe2, ArrowLeft, Check, Type as TextIcon, MapPin,
+  ImagePlus, Link2, Globe2, ArrowLeft, Check, Type as TextIcon, MapPin, Layers,
 } from 'lucide-react'
 import Seo from '../components/Seo'
 import TypeIcon from '../components/atlas/TypeIcon'
 import {
-  subscribePlaces, subscribeLabels,
+  subscribePlaces, subscribeLabels, subscribeLayers,
   createPlace, updatePlace, deletePlace,
   createLabel, updateLabel, deleteLabel,
+  createLayer, updateLayer, deleteLayer,
 } from '../lib/atlas'
 import { getPublishedArticles } from '../lib/db'
 import { uploadFile, validateImage } from '../lib/cloudinary'
 import {
   createAtlasMap, createPlaceMarker, updatePlaceMarker,
   createLabelMarker, updateLabelMarker, applyAtlasLod, onMapMove,
-  supportsWebGL, ATLAS_PREVIEW_URL,
+  supportsWebGL, ATLAS_PREVIEW_URL, syncAtlasLayers,
 } from '../lib/atlasMap'
 import {
   ATLAS_MIN_ZOOM, ATLAS_MAX_ZOOM, PLACE_TYPES, getPlaceType, formatCoordinates, validatePlace,
@@ -27,6 +28,13 @@ import {
 import {
   getZoomBand, formatZoom, resolvePinMinZoom, resolveLabelMinZoom,
 } from '../../shared/atlasLod'
+import {
+  LAYER_DEFAULT_OPACITY, LAYER_OPACITY_MIN, LAYER_OPACITY_MAX,
+  LAYER_DESCRIPTION_MAX, LAYER_NAME_MAX,
+  normalizeLayerOpacity, validateLayer, filterLayers, formatLayerOpacity,
+  getNextLayerOrder, isLayerImagePath,
+} from '../../shared/atlasLayers'
+import atlasLayerFiles from '../generated/atlasLayerFiles.json'
 import { normalizeText } from '../../shared/search'
 
 const EMPTY_FORM = {
@@ -38,6 +46,11 @@ const EMPTY_FORM = {
 const EMPTY_LABEL_FORM = {
   kind: 'label', id: '', text: '', size: 'medium', color: 'claro', lat: '', lon: '',
   minZoom: '',
+}
+
+const EMPTY_LAYER_FORM = {
+  kind: 'layer', id: '', name: '', description: '', image: '',
+  opacity: String(LAYER_DEFAULT_OPACITY), defaultVisible: false, order: '',
 }
 
 const inputClass = 'w-full rounded border border-wiki-border bg-wiki-surface px-2 py-1.5 text-sm text-wiki-text outline-none transition-colors focus:border-wiki-teal'
@@ -74,6 +87,19 @@ function formFromLabel(label) {
     lat: label.lat === undefined || label.lat === null ? '' : String(label.lat),
     lon: label.lon === undefined || label.lon === null ? '' : String(label.lon),
     minZoom: label.minZoom === undefined || label.minZoom === null ? '' : String(label.minZoom),
+  }
+}
+
+function formFromLayer(layer) {
+  return {
+    kind: 'layer',
+    id: layer.id,
+    name: layer.name || '',
+    description: layer.description || '',
+    image: layer.image || '',
+    opacity: String(normalizeLayerOpacity(layer.opacity)),
+    defaultVisible: !!layer.defaultVisible,
+    order: layer.order === undefined || layer.order === null ? '' : String(layer.order),
   }
 }
 
@@ -130,8 +156,10 @@ export default function ManageAtlas() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [places, setPlaces] = useState([])
   const [labels, setLabels] = useState([])
+  const [layers, setLayers] = useState([])
   const [placesLoading, setPlacesLoading] = useState(true)
   const [labelsLoading, setLabelsLoading] = useState(true)
+  const [layersLoading, setLayersLoading] = useState(true)
   const [listTab, setListTab] = useState('places')
   const [articles, setArticles] = useState([])
   const [query, setQuery] = useState('')
@@ -160,10 +188,12 @@ export default function ManageAtlas() {
   const placingRef = useRef(false)
   const openedPinoRef = useRef('')
   const openedTextoRef = useRef('')
+  const openedCamadaRef = useRef('')
   const applyLodRef = useRef(() => {})
   const zoomDisplayRef = useRef({ zoom: 0, bandId: '' })
   const pinoParam = searchParams.get('pino') || ''
   const textoParam = searchParams.get('texto') || ''
+  const camadaParam = searchParams.get('camada') || ''
 
   useEffect(() => { placesRef.current = places; labelsRef.current = labels }, [places, labels])
   useEffect(() => { placingRef.current = placing }, [placing])
@@ -186,6 +216,17 @@ export default function ManageAtlas() {
       error => {
         console.error('Atlas: falha ao carregar os textos do mapa.', error)
         setLabelsLoading(false)
+      }
+    )
+    return () => unsub()
+  }, [])
+
+  useEffect(() => {
+    const unsub = subscribeLayers(
+      list => { setLayers(list); setLayersLoading(false) },
+      error => {
+        console.error('Atlas: falha ao carregar as camadas.', error)
+        setLayersLoading(false)
       }
     )
     return () => unsub()
@@ -293,6 +334,16 @@ export default function ManageAtlas() {
     focusOn(label.lat, label.lon, resolveLabelMinZoom(label))
   }, [focusOn])
 
+  const openLayer = useCallback((layer) => {
+    setForm(formFromLayer(layer))
+    setErrors({})
+    setPlacing(false)
+    setArticleQuery('')
+    setArticleOpen(false)
+    setFlash('')
+    setListTab('layers')
+  }, [])
+
   const handleMarkerClick = useCallback((place) => {
     // Enquanto posiciona um pino/texto novo, cliques no globo (inclusive perto
     // de pinos existentes) servem para escolher a coordenada, não para editá-los.
@@ -329,6 +380,16 @@ export default function ManageAtlas() {
     }
   }, [textoParam, labels, openLabel])
 
+  // Deep link de camada: /manage-atlas?camada=<id>
+  useEffect(() => {
+    if (!camadaParam || openedCamadaRef.current === camadaParam || !layers.length) return
+    const layer = layers.find(l => l.id === camadaParam)
+    if (layer) {
+      openedCamadaRef.current = camadaParam
+      openLayer(layer)
+    }
+  }, [camadaParam, layers, openLayer])
+
   function openNew() {
     setForm({ ...EMPTY_FORM })
     setErrors({})
@@ -349,13 +410,23 @@ export default function ManageAtlas() {
     setListTab('labels')
   }
 
+  function openNewLayer() {
+    setForm({ ...EMPTY_LAYER_FORM, order: String(getNextLayerOrder(layers)) })
+    setErrors({})
+    setPlacing(false)
+    setArticleQuery('')
+    setArticleOpen(false)
+    setFlash('')
+    setListTab('layers')
+  }
+
   function closeForm() {
     setForm(null)
     setErrors({})
     setPlacing(false)
     setArticleQuery('')
     setArticleOpen(false)
-    if (pinoParam || textoParam) setSearchParams({}, { replace: true })
+    if (pinoParam || textoParam || camadaParam) setSearchParams({}, { replace: true })
   }
 
   // ── Marcadores (pinos) ───────────────────────────────────────────────────
@@ -501,6 +572,30 @@ export default function ManageAtlas() {
     }
   }, [form, mapReady, mapError])
 
+  // ── Prévia da camada em edição no globo ──────────────────────────────────
+  // Enquanto o formulário de uma camada está aberto, mostra só ela por cima
+  // da textura, com a opacidade do rascunho, para conferir o alinhamento.
+  const previewLayerImage = form?.kind === 'layer' ? form.image.trim() : ''
+  const previewLayerOpacity = form?.kind === 'layer' ? normalizeLayerOpacity(form.opacity) : 0
+  const previewLayerId = form?.kind === 'layer' ? (form.id || '__draft__') : ''
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapReady || mapError) return
+    if (!previewLayerId || !isLayerImagePath(previewLayerImage)) {
+      syncAtlasLayers(map, [], {})
+      return
+    }
+    syncAtlasLayers(
+      map,
+      [{ id: previewLayerId, image: previewLayerImage, opacity: previewLayerOpacity }],
+      {
+        activeIds: new Set([previewLayerId]),
+        opacities: new Map([[previewLayerId, previewLayerOpacity]]),
+      }
+    )
+  }, [previewLayerId, previewLayerImage, previewLayerOpacity, mapReady, mapError])
+
   // ── Prévia do zoom público (limiares + anti-colisão) ─────────────────────
   // Sem a prévia, o editor mostra todos os itens para facilitar a edição.
   // O item em edição vira rascunho arrastável e não participa da prévia.
@@ -538,6 +633,10 @@ export default function ManageAtlas() {
   const filteredLabels = useMemo(
     () => filterLabels(labels, query),
     [labels, query]
+  )
+  const filteredLayers = useMemo(
+    () => filterLayers(layers, query),
+    [layers, query]
   )
 
   // ── Ações do formulário ──────────────────────────────────────────────────
@@ -578,44 +677,57 @@ export default function ManageAtlas() {
     event.preventDefault()
     if (!form) return
     const isLabel = form.kind === 'label'
+    const isLayer = form.kind === 'layer'
     const minZoom = form.minZoom === '' ? null : form.minZoom
-    const payload = isLabel
-      ? { text: form.text, size: form.size, color: form.color, lat: form.lat, lon: form.lon, minZoom }
-      : {
+    const payload = isLayer
+      ? {
           name: form.name,
-          type: form.type,
-          lat: form.lat,
-          lon: form.lon,
           description: form.description,
           image: form.image,
-          articleCode: form.articleCode,
-          articleId: form.articleId,
-          articleTitle: form.articleTitle,
-          tags: form.tags,
-          minZoom,
+          opacity: form.opacity,
+          defaultVisible: form.defaultVisible,
+          order: form.order,
         }
-    const check = isLabel ? validateLabel(payload) : validatePlace(payload)
+      : isLabel
+        ? { text: form.text, size: form.size, color: form.color, lat: form.lat, lon: form.lon, minZoom }
+        : {
+            name: form.name,
+            type: form.type,
+            lat: form.lat,
+            lon: form.lon,
+            description: form.description,
+            image: form.image,
+            articleCode: form.articleCode,
+            articleId: form.articleId,
+            articleTitle: form.articleTitle,
+            tags: form.tags,
+            minZoom,
+          }
+    const check = isLayer ? validateLayer(payload) : isLabel ? validateLabel(payload) : validatePlace(payload)
     if (!check.ok) { setErrors(check.errors); return }
 
     setSaving(true)
     setErrors({})
     try {
-      if (isLabel) {
+      if (isLayer) {
+        if (form.id) await updateLayer(form.id, payload)
+        else await createLayer(payload)
+      } else if (isLabel) {
         if (form.id) await updateLabel(form.id, payload)
         else await createLabel(payload)
       } else if (form.id) await updatePlace(form.id, payload)
       else await createPlace(payload)
       setForm(null)
       setPlacing(false)
-      setFlash(isLabel ? 'Texto salvo com sucesso.' : 'Pino salvo com sucesso.')
-      if (pinoParam || textoParam) setSearchParams({}, { replace: true })
+      setFlash(isLayer ? 'Camada salva com sucesso.' : isLabel ? 'Texto salvo com sucesso.' : 'Pino salvo com sucesso.')
+      if (pinoParam || textoParam || camadaParam) setSearchParams({}, { replace: true })
     } catch (error) {
       console.error(error)
       if (error?.code === 'permission-denied') {
         setErrors({ general: 'Sem permissão para salvar. Entre com a conta de administrador.' })
       } else {
         setErrors(error.errors || {
-          general: error.message || (isLabel ? 'Erro ao salvar o texto.' : 'Erro ao salvar o pino.'),
+          general: error.message || (isLayer ? 'Erro ao salvar a camada.' : isLabel ? 'Erro ao salvar o texto.' : 'Erro ao salvar o pino.'),
         })
       }
     } finally {
@@ -626,21 +738,24 @@ export default function ManageAtlas() {
   async function handleDelete() {
     if (!form?.id) return
     const isLabel = form.kind === 'label'
-    const name = isLabel ? form.text : form.name
-    if (!window.confirm(`Excluir ${isLabel ? 'o texto' : 'o pino'} "${name || 'sem nome'}"?`)) return
+    const isLayer = form.kind === 'layer'
+    const noun = isLayer ? 'a camada' : isLabel ? 'o texto' : 'o pino'
+    const name = isLayer ? form.name : isLabel ? form.text : form.name
+    if (!window.confirm(`Excluir ${noun} "${name || 'sem nome'}"?`)) return
     setDeleting(true)
     try {
-      if (isLabel) await deleteLabel(form.id)
+      if (isLayer) await deleteLayer(form.id)
+      else if (isLabel) await deleteLabel(form.id)
       else await deletePlace(form.id)
       setForm(null)
       setPlacing(false)
-      setFlash(isLabel ? 'Texto excluído.' : 'Pino excluído.')
-      if (pinoParam || textoParam) setSearchParams({}, { replace: true })
+      setFlash(isLayer ? 'Camada excluída.' : isLabel ? 'Texto excluído.' : 'Pino excluído.')
+      if (pinoParam || textoParam || camadaParam) setSearchParams({}, { replace: true })
     } catch (error) {
       console.error(error)
       alert(error?.code === 'permission-denied'
         ? 'Sem permissão para excluir. Entre com a conta de administrador.'
-        : `Erro ao excluir ${isLabel ? 'o texto' : 'o pino'}.`)
+        : `Erro ao excluir ${noun}.`)
     } finally {
       setDeleting(false)
     }
@@ -664,13 +779,16 @@ export default function ManageAtlas() {
               <Globe2 size={22} /> Gerir atlas
             </h1>
             <p className="mt-0.5 text-xs text-wiki-text-muted">
-              Crie pinos e textos no globo de Valenmor. O zoom define o que aparece no mapa — ajuste a escala de cada item.
+              Crie pinos, textos e camadas de imagem no globo de Valenmor. O zoom define quando pinos e textos aparecem; as camadas ficam por cima do globo.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link to="/atlas" className="btn-wiki text-xs py-1.5">
               Ver atlas
             </Link>
+            <button type="button" onClick={openNewLayer} className="btn-wiki text-xs py-1.5">
+              <Layers size={13} /> Nova camada
+            </button>
             <button type="button" onClick={openNewLabel} className="btn-wiki text-xs py-1.5">
               <TextIcon size={13} /> Novo texto
             </button>
@@ -693,6 +811,16 @@ export default function ManageAtlas() {
               <div className="absolute inset-0 overflow-auto bg-[#04070d] p-3">
                 <div className="relative overflow-hidden rounded border border-white/10">
                   <img src={ATLAS_PREVIEW_URL} alt="Mapa de Valenmor" className="block w-full select-none" draggable={false} />
+                  {form?.kind === 'layer' && isLayerImagePath(form.image.trim()) && (
+                    <img
+                      src={form.image.trim()}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
+                      style={{ opacity: normalizeLayerOpacity(form.opacity) }}
+                    />
+                  )}
                   {labels.map(label => {
                     const pos = latLonToMercator(label.lat, label.lon)
                     const size = getLabelSize(label.size)
@@ -748,10 +876,10 @@ export default function ManageAtlas() {
               </div>
             )}
 
-            {!placing && !form && !placesLoading && !labelsLoading && places.length === 0 && labels.length === 0 && !mapError && (
+            {!placing && !form && !placesLoading && !labelsLoading && !layersLoading && places.length === 0 && labels.length === 0 && layers.length === 0 && !mapError && (
               <div className="pointer-events-none absolute inset-x-0 bottom-12 z-10 flex justify-center px-3">
                 <div className="rounded-full border border-white/10 bg-[#08111b]/85 px-3 py-1.5 text-[11px] text-white/60">
-                  Nenhum pino ou texto ainda — use “Novo pino” ou “Novo texto”.
+                  Nenhum pino, texto ou camada ainda — use “Novo pino”, “Novo texto” ou “Nova camada”.
                 </div>
               </div>
             )}
@@ -781,12 +909,18 @@ export default function ManageAtlas() {
                 <div className="flex items-center justify-between gap-2 border-b border-wiki-border pb-2">
                   <div className="min-w-0">
                     <h2 className="truncate font-sans text-sm font-bold text-wiki-charcoal">
-                      {form.kind === 'label'
-                        ? (form.id ? 'Editar texto' : 'Novo texto')
-                        : (form.id ? 'Editar pino' : 'Novo pino')}
+                      {form.kind === 'layer'
+                        ? (form.id ? 'Editar camada' : 'Nova camada')
+                        : form.kind === 'label'
+                          ? (form.id ? 'Editar texto' : 'Novo texto')
+                          : (form.id ? 'Editar pino' : 'Novo pino')}
                     </h2>
                     <p className="text-[10px] text-wiki-text-muted">
-                      {form.id ? `ID ${form.id}` : 'Clique no globo para definir a posição.'}
+                      {form.id
+                        ? `ID ${form.id}`
+                        : form.kind === 'layer'
+                          ? 'Imagem sobre o globo, sem posição fixa.'
+                          : 'Clique no globo para definir a posição.'}
                     </p>
                   </div>
                   <button type="button" onClick={closeForm} className="btn-wiki text-xs py-1">
@@ -798,7 +932,74 @@ export default function ManageAtlas() {
                   <p className="rounded border border-wiki-red/30 bg-wiki-red/10 px-2 py-1.5 text-xs text-wiki-red">{errors.general}</p>
                 )}
 
-                {form.kind === 'label' ? (
+                {form.kind === 'layer' ? (
+                  <>
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-layer-name">Nome *</label>
+                      <input id="atlas-layer-name" type="text" value={form.name} onChange={e => update('name', e.target.value)} maxLength={LAYER_NAME_MAX} placeholder="Ex.: Relevo" className={inputClass} autoFocus />
+                      {errors.name && <p className={errorClass}>{errors.name}</p>}
+                    </div>
+
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-layer-desc">Descrição</label>
+                      <textarea id="atlas-layer-desc" rows={3} value={form.description} onChange={e => update('description', e.target.value)} maxLength={LAYER_DESCRIPTION_MAX} placeholder="Ex.: Relevo e cadeias de montanhas do planeta" className={`${inputClass} resize-y`} />
+                      {errors.description && <p className={errorClass}>{errors.description}</p>}
+                    </div>
+
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-layer-image">Imagem *</label>
+                      <input id="atlas-layer-image" type="text" list="atlas-layer-files" value={form.image} onChange={e => update('image', e.target.value)} maxLength={500} placeholder="/atlas/layers/relevo.webp" className={inputClass} />
+                      <datalist id="atlas-layer-files">
+                        {atlasLayerFiles.map(url => <option key={url} value={url} />)}
+                      </datalist>
+                      <p className="mt-0.5 text-[10px] text-wiki-text-muted">
+                        Gere o arquivo com <code>node scripts/prepare-atlas-layer.mjs</code> e use o caminho impresso.
+                      </p>
+                      {errors.image && <p className={errorClass}>{errors.image}</p>}
+                      {form.image && (
+                        <div className="relative mt-1.5 overflow-hidden rounded border border-wiki-border bg-[#0b1d2a]">
+                          <img src={form.image} alt="Prévia da camada" className="h-28 w-full object-contain" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-layer-opacity">Opacidade padrão</label>
+                      <div className="rounded border border-wiki-border bg-wiki-surface/60 px-2.5 py-2">
+                        <input
+                          id="atlas-layer-opacity"
+                          type="range"
+                          min={Math.round(LAYER_OPACITY_MIN * 100)}
+                          max={Math.round(LAYER_OPACITY_MAX * 100)}
+                          step="5"
+                          value={String(Math.round(normalizeLayerOpacity(form.opacity) * 100))}
+                          onChange={e => update('opacity', String(Number(e.target.value) / 100))}
+                          className="w-full accent-wiki-teal"
+                        />
+                        <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-wiki-text-muted">
+                          <span>Opacidade inicial no globo</span>
+                          <strong className="text-wiki-charcoal">{formatLayerOpacity(form.opacity)}</strong>
+                        </div>
+                      </div>
+                      {errors.opacity && <p className={errorClass}>{errors.opacity}</p>}
+                    </div>
+
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-layer-order">Ordem de empilhamento</label>
+                      <input id="atlas-layer-order" type="number" min={0} max={9999} step={1} value={form.order} onChange={e => update('order', e.target.value)} className={inputClass} />
+                      <p className="mt-0.5 text-[10px] text-wiki-text-muted">Menor = embaixo no globo; maior = em cima.</p>
+                      {errors.order && <p className={errorClass}>{errors.order}</p>}
+                    </div>
+
+                    <label className="flex cursor-pointer items-start gap-2 rounded border border-wiki-border bg-wiki-surface/60 px-2.5 py-2">
+                      <input type="checkbox" checked={!!form.defaultVisible} onChange={e => update('defaultVisible', e.target.checked)} className="mt-0.5 accent-wiki-teal" />
+                      <span>
+                        <span className="block text-xs font-semibold text-wiki-charcoal">Ativar por padrão</span>
+                        <span className="block text-[10px] text-wiki-text-muted">A camada já abre ligada ao visitar o /atlas.</span>
+                      </span>
+                    </label>
+                  </>
+                ) : form.kind === 'label' ? (
                   <>
                     <div>
                       <label className={labelClass} htmlFor="atlas-label-text">Texto *</label>
@@ -872,24 +1073,28 @@ export default function ManageAtlas() {
                   </>
                 )}
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className={labelClass} htmlFor="atlas-lat">Latitude *</label>
-                    <input id="atlas-lat" type="number" step="any" min={-MERCATOR_MAX_LAT} max={MERCATOR_MAX_LAT} value={form.lat} onChange={e => update('lat', e.target.value)} placeholder="-23.5" className={inputClass} />
-                    {errors.lat && <p className={errorClass}>{errors.lat}</p>}
-                  </div>
-                  <div>
-                    <label className={labelClass} htmlFor="atlas-lon">Longitude *</label>
-                    <input id="atlas-lon" type="number" step="any" min={-180} max={180} value={form.lon} onChange={e => update('lon', e.target.value)} placeholder="-45.2" className={inputClass} />
-                    {errors.lon && <p className={errorClass}>{errors.lon}</p>}
-                  </div>
-                </div>
+                {form.kind !== 'layer' && (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className={labelClass} htmlFor="atlas-lat">Latitude *</label>
+                        <input id="atlas-lat" type="number" step="any" min={-MERCATOR_MAX_LAT} max={MERCATOR_MAX_LAT} value={form.lat} onChange={e => update('lat', e.target.value)} placeholder="-23.5" className={inputClass} />
+                        {errors.lat && <p className={errorClass}>{errors.lat}</p>}
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="atlas-lon">Longitude *</label>
+                        <input id="atlas-lon" type="number" step="any" min={-180} max={180} value={form.lon} onChange={e => update('lon', e.target.value)} placeholder="-45.2" className={inputClass} />
+                        {errors.lon && <p className={errorClass}>{errors.lon}</p>}
+                      </div>
+                    </div>
 
-                <button type="button" onClick={() => setPlacing(true)} className="btn-wiki w-full justify-center text-xs py-1.5">
-                  <Crosshair size={13} /> {placing ? 'Clique no globo...' : 'Escolher posição no globo'}
-                </button>
+                    <button type="button" onClick={() => setPlacing(true)} className="btn-wiki w-full justify-center text-xs py-1.5">
+                      <Crosshair size={13} /> {placing ? 'Clique no globo...' : 'Escolher posição no globo'}
+                    </button>
+                  </>
+                )}
 
-                {form.kind === 'label' ? (
+                {form.kind === 'layer' ? null : form.kind === 'label' ? (
                   <p className="rounded border border-wiki-border bg-wiki-surface/60 px-2 py-1.5 text-[11px] leading-relaxed text-wiki-text-muted">
                     O texto aparece no globo exatamente como você digitar. Arraste o texto no mapa para ajustar a posição.
                   </p>
@@ -982,7 +1187,7 @@ export default function ManageAtlas() {
                 <div className="flex flex-wrap items-center gap-2 border-t border-wiki-border pt-3">
                   <button type="submit" disabled={saving} className="btn-primary text-xs py-1.5 disabled:opacity-50">
                     {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
-                    {saving ? 'Salvando...' : (form.kind === 'label' ? 'Salvar texto' : 'Salvar pino')}
+                    {saving ? 'Salvando...' : (form.kind === 'layer' ? 'Salvar camada' : form.kind === 'label' ? 'Salvar texto' : 'Salvar pino')}
                   </button>
                   <button type="button" onClick={closeForm} className="btn-wiki text-xs py-1.5">Cancelar</button>
                   {form.id && (
@@ -994,7 +1199,7 @@ export default function ManageAtlas() {
               </form>
             ) : (
               <div className="rounded border border-wiki-border bg-wiki-bg-sidebar">
-                <div className="grid grid-cols-2 border-b border-wiki-border text-xs font-semibold">
+                <div className="grid grid-cols-3 border-b border-wiki-border text-xs font-semibold">
                   <button
                     type="button"
                     onClick={() => { setListTab('places'); setQuery('') }}
@@ -1009,6 +1214,13 @@ export default function ManageAtlas() {
                   >
                     <TextIcon size={13} /> Textos ({labels.length})
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => { setListTab('layers'); setQuery('') }}
+                    className={`flex items-center justify-center gap-1.5 border-l border-wiki-border px-2 py-2 transition-colors ${listTab === 'layers' ? 'bg-wiki-teal/10 text-wiki-teal' : 'text-wiki-text-muted hover:bg-wiki-silver/30 hover:text-wiki-charcoal'}`}
+                  >
+                    <Layers size={13} /> Camadas ({layers.length})
+                  </button>
                 </div>
                 <div className="border-b border-wiki-border p-2.5">
                   <div className="relative">
@@ -1017,7 +1229,7 @@ export default function ManageAtlas() {
                       type="text"
                       value={query}
                       onChange={e => setQuery(e.target.value)}
-                      placeholder={listTab === 'labels' ? 'Buscar texto do mapa...' : 'Buscar pino cadastrado...'}
+                      placeholder={listTab === 'layers' ? 'Buscar camada...' : listTab === 'labels' ? 'Buscar texto do mapa...' : 'Buscar pino cadastrado...'}
                       className={`${inputClass} pl-7`}
                     />
                     {query && (
@@ -1027,13 +1239,48 @@ export default function ManageAtlas() {
                     )}
                   </div>
                   <p className="mt-1.5 text-[10px] text-wiki-text-muted">
-                    {listTab === 'labels'
-                      ? `${filteredLabels.length} de ${labels.length} ${labels.length === 1 ? 'texto' : 'textos'}`
-                      : `${filteredPlaces.length} de ${places.length} ${places.length === 1 ? 'pino' : 'pinos'}`}
+                    {listTab === 'layers'
+                      ? `${filteredLayers.length} de ${layers.length} ${layers.length === 1 ? 'camada' : 'camadas'}`
+                      : listTab === 'labels'
+                        ? `${filteredLabels.length} de ${labels.length} ${labels.length === 1 ? 'texto' : 'textos'}`
+                        : `${filteredPlaces.length} de ${places.length} ${places.length === 1 ? 'pino' : 'pinos'}`}
                   </p>
                 </div>
 
-                {listTab === 'labels' ? (
+                {listTab === 'layers' ? (
+                  layersLoading ? (
+                    <div className="flex items-center gap-2 p-3 text-xs text-wiki-text-muted">
+                      <Loader2 size={13} className="animate-spin" /> Carregando camadas...
+                    </div>
+                  ) : filteredLayers.length === 0 ? (
+                    <div className="p-3 text-xs italic text-wiki-text-muted">
+                      {layers.length === 0 ? 'Nenhuma camada cadastrada ainda.' : 'Nenhuma camada encontrada.'}
+                    </div>
+                  ) : (
+                    <ul className="max-h-[calc(100vh-22rem)] divide-y divide-wiki-border/60 overflow-y-auto">
+                      {filteredLayers.map(layer => (
+                        <li key={layer.id}>
+                          <div className="flex items-start gap-2 px-2.5 py-2 hover:bg-wiki-silver/20">
+                            <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded bg-wiki-teal/10 text-wiki-teal">
+                              <Layers size={14} />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <button type="button" onClick={() => openLayer(layer)} className="block max-w-full truncate text-left text-xs font-semibold text-wiki-charcoal hover:text-wiki-teal">
+                                {layer.name}
+                              </button>
+                              <div className="truncate text-[10px] text-wiki-text-muted" title={`${formatLayerOpacity(layer.opacity)} · ordem ${layer.order ?? 0}${layer.defaultVisible ? ' · ativa por padrão' : ''}`}>
+                                {formatLayerOpacity(layer.opacity)} · ordem {layer.order ?? 0}{layer.defaultVisible ? ' · padrão' : ''}
+                              </div>
+                            </div>
+                            <button type="button" onClick={() => openLayer(layer)} className="rounded p-1 text-wiki-text-muted hover:bg-wiki-teal/10 hover:text-wiki-teal" title="Editar camada">
+                              <Pencil size={12} />
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                ) : listTab === 'labels' ? (
                   labelsLoading ? (
                     <div className="flex items-center gap-2 p-3 text-xs text-wiki-text-muted">
                       <Loader2 size={13} className="animate-spin" /> Carregando textos...

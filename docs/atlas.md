@@ -4,8 +4,10 @@ O atlas é o “Google Maps do universo”: um globo 3D navegável de **Valenmor
 textos do mapa cadastrados no Firestore, busca, filtros por tipo e um editor
 administrativo. O **zoom é o eixo central**: com o globo afastado nada aparece; ao
 aproximar, pinos e textos vão surgindo conforme a escala de cada item, e a anti-colisão
-decide o que cabe na tela. A lógica geográfica fica em `shared/geo.js` e a lógica de
-zoom/níveis de detalhe em `shared/atlasLod.js` (módulos **puros**, sem
+decide o que cabe na tela. Sobre o globo também é possível ligar **camadas de imagem**
+(relevo, fronteiras, rotas marítimas etc.), cada uma com opacidade própria. A lógica
+geográfica fica em `shared/geo.js`, a de zoom/níveis de detalhe em
+`shared/atlasLod.js` e a das camadas em `shared/atlasLayers.js` (módulos **puros**, sem
 React/Firebase), para serem reaproveitados pelo site, pelas funções da Vercel e pelo
 futuro app mobile.
 
@@ -14,8 +16,8 @@ futuro app mobile.
 - `/atlas` — página pública. Aceita `?lugar=<id>` para abrir um pino direto (link
   compartilhável).
 - `/manage-atlas` — editor administrativo (somente admin). Aceita `?pino=<id>` para abrir
-  um pino já existente (usado pelo botão “Editar pino” do card público) e `?texto=<id>`
-  para abrir um texto do mapa.
+  um pino já existente (usado pelo botão “Editar pino” do card público), `?texto=<id>`
+  para abrir um texto do mapa e `?camada=<id>` para abrir uma camada.
 - `/maps` e `/manage-maps` continuam no ar por enquanto; quando o atlas estiver validado,
   `/maps` pode redirecionar para `/atlas`.
 
@@ -25,17 +27,23 @@ futuro app mobile.
 | --- | --- |
 | `shared/geo.js` | Tipos de pino, textos do mapa (tamanhos/cores), coordenadas, Mercator, validação, busca/filtros e contagem. |
 | `shared/atlasLod.js` | Faixas de zoom, zoom mínimo padrão (pinos/textos), prioridades e anti-colisão na tela. |
+| `shared/atlasLayers.js` | Camadas: slug, validação, opacidade, ordem, padrões de ativação e busca. |
 | `scripts/test-geo.mjs` | Testes puros do atlas (`node scripts/test-geo.mjs`). |
 | `scripts/test-lod.mjs` | Testes puros do zoom/LOD e da anti-colisão (`node scripts/test-lod.mjs`). |
-| `src/lib/atlas.js` | Coleções `places` e `labels` no Firestore (tempo real, criar, editar, excluir). |
-| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, atmosfera, pinos e textos em HTML; aplica o LOD (`applyAtlasLod`). |
-| `src/pages/Atlas.jsx` | Página pública: globo, textos, pinos, busca, filtros, lista, card e fallback sem WebGL. |
-| `src/pages/ManageAtlas.jsx` | Editor: pinos e textos, clique/arraste no globo, formulário, upload e vínculo de artigo. |
+| `scripts/test-layers.mjs` | Testes puros das camadas (`node scripts/test-layers.mjs`). |
+| `scripts/prepare-atlas-layer.mjs` | Converte a arte 2:1 com transparência para camada WebP Mercator e atualiza o manifesto do editor. |
+| `src/generated/atlasLayerFiles.json` | Lista das camadas disponíveis em `/atlas/layers/`, sugerida no editor. |
+| `src/lib/atlas.js` | Coleções `places`, `labels` e `layers` no Firestore (tempo real, criar, editar, excluir). |
+| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, atmosfera, camadas raster (`syncAtlasLayers`), pinos e textos em HTML; aplica o LOD (`applyAtlasLod`). |
+| `src/pages/Atlas.jsx` | Página pública: globo, textos, pinos, camadas, busca, filtros, lista, card e fallback sem WebGL. |
+| `src/pages/ManageAtlas.jsx` | Editor: pinos, textos e camadas, clique/arraste no globo, formulário, upload e vínculo de artigo. |
 | `src/components/atlas/TypeIcon.jsx` | Ícone lucide de cada tipo de pino. |
+| `src/components/atlas/LayersControl.jsx` | Botão flutuante e popover das camadas (switches + sliders de opacidade). |
 | `public/atlas/valenmor.webp` | Textura web do planeta (4096×2048, Mercator, 2:1). |
 | `public/atlas/valenmor-preview.webp` | Miniatura 1024×512 para o fallback sem WebGL. |
+| `public/atlas/layers/*.webp` | Camadas Mercator 2:1 com transparência (4096×2048, WebP com alfa). |
 | `public/atlas/stars.webp` | Campo de estrelas exibido atrás do globo (canvas transparente). |
-| `firestore.rules` | Leitura pública e escrita apenas do admin em `places`, `labels` (e `atlas`). |
+| `firestore.rules` | Leitura pública e escrita apenas do admin em `places`, `labels`, `layers` (e `atlas`). |
 | `api/sitemap.js` | Inclui `/atlas` no sitemap. |
 
 ## Dados dos pinos (`places`)
@@ -106,6 +114,66 @@ tamanho maior tem prioridade no desempate.
 - Sem WebGL, os textos aparecem sobre o mapa estático na posição Mercator correta.
 - No editor, os textos são clicáveis no globo e aparecem na aba **Textos** da lista lateral.
 
+## Camadas de imagem (`layers`)
+
+Além dos pinos e textos, o atlas exibe **imagens sobrepostas ao globo** — relevo,
+fronteiras, rotas marítimas etc. Cada documento da coleção `layers` guarda:
+
+| Campo | Obrigatório | Observação |
+| --- | --- | --- |
+| `name` | sim | Até 120 caracteres; aparece no popover de camadas e na lista do editor. |
+| `description` | não | Até 300 caracteres; texto de apoio no popover. |
+| `image` | sim | Caminho em `/atlas/layers/<slug>.webp` (ou `.png`) gerado pelo script, ou URL `http(s)`. |
+| `opacity` | não | Opacidade padrão entre 0,05 e 1 (padrão **0,7**), guardada em centésimos. |
+| `defaultVisible` | não | Se `true`, a camada já abre ligada na primeira visita ao `/atlas`. |
+| `order` | não | Inteiro de 0 a 9999; **menor fica embaixo**, maior fica em cima (padrão 0). |
+| `createdAt`, `updatedAt` | — | Gravados pelo servidor. |
+
+A validação/normalização fica em `validateLayer` (`shared/atlasLayers.js`), usada pelo
+formulário e por `src/lib/atlas.js`.
+
+- **Várias camadas ao mesmo tempo:** o botão flutuante (ícone de camadas, canto inferior
+  direito do globo, acima dos controles de zoom) abre um popover com um switch por camada
+  e um slider de opacidade individual (5% a 100%). O botão mostra quantas estão ativas e
+  o popover tem “Desligar todas”; fecha ao clicar fora, no × ou com `Esc` (o primeiro
+  `Esc` fecha o popover; o seguinte fecha o card do lugar). O botão some se ainda não
+  houver camadas cadastradas.
+- **Sem regra de zoom:** as camadas ativas ficam visíveis em qualquer zoom, inclusive na
+  visão inicial. A imagem só é carregada sob demanda quando a camada é ativada.
+- **Estado local:** ligar/desligar e ajustar a opacidade valem só para a sessão do
+  navegador — não vão para a URL nem para o Firestore. O estado inicial vem de
+  `defaultVisible` e de `opacity`; se uma camada nova aparecer em tempo real, ela entra
+  se `defaultVisible` for verdadeiro.
+- **Empilhamento:** cada camada ativa é uma fonte `image`/raster do MapLibre logo acima
+  da textura base e abaixo dos marcadores HTML de pinos e textos; a ordem visual segue o
+  campo `order`. Trocar a imagem de uma camada recarrega a fonte correspondente.
+- **Sem WebGL:** o fallback estático empilha as mesmas imagens Mercator entre a prévia
+  do mapa e os pinos/textos, com a mesma ordem e opacidade.
+- **Arte e script:** a arte de entrada é equiretangular 2:1 (ex.: 8192×4096), **PNG/WebP
+  com transparência** e o mesmo enquadramento da textura master. O script pré-distorce
+  para Mercator preservando o alfa (amostragem com alfa pré-multiplicado para não criar
+  halos), grava `public/atlas/layers/<slug>.webp` (4096×2048) e atualiza
+  `src/generated/atlasLayerFiles.json` (sugestões do campo Imagem no editor):
+
+```powershell
+node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Relevo.png" relevo
+node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Fronteiras.png" fronteiras
+node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Rotas Mar.png" rotas-maritimas
+```
+
+  O slug vem do nome do arquivo quando omitido (`"Rotas Marítimas.png"` →
+  `rotas-maritimas`). O nome exibido é o campo `name` cadastrado no editor (ex.:
+  “Rotas Marítimas”). Não há upload dinâmico de camadas pelo site: a imagem entra pelo
+  repositório e o documento no Firestore aponta para o arquivo gerado.
+
+Conjunto inicial publicado no repositório:
+
+| Camada | Arquivo | Ordem | Opacidade inicial | Ativa por padrão |
+| --- | --- | ---: | ---: | --- |
+| Relevo | `/atlas/layers/relevo.webp` | 1 | 60% | sim |
+| Fronteiras | `/atlas/layers/fronteiras.webp` | 2 | 70% | não |
+| Rotas Marítimas | `/atlas/layers/rotas-maritimas.webp` | 3 | 80% | não |
+
 ## Zoom e níveis de detalhe (LOD)
 
 O zoom vai de **0,65** a **7**; a visão inicial é **1,45** (globo inteiro) e o foco ao
@@ -136,9 +204,13 @@ escolher um pino é **3,2**. As faixas exibidas no indicador são:
 
 ## Textura do planeta
 
-- Arte master atual: `docs/atlas/Mapa Segunda Versão.png` — equiretangular 2:1, 8192×4096,
-  sem rótulos/textos queimados, bordas esquerda/direita casando. A
-  `Mapa Primeira Versão.png` continua na pasta como referência.
+- Arte master atual: `docs/atlas/Mapa_para_a_Wiki V4.png` — equiretangular 2:1,
+  8192×4096, sem rótulos/textos queimados, bordas esquerda/direita casando. As versões
+  anteriores (`Mapa Segunda Versão.png` e `Mapa Primeira Versão.png`) continuam na pasta
+  como referência. Os scripts de textura e prévia usam automaticamente o `Mapa*.png` mais
+  recente de `docs/atlas` (pela data de modificação).
+- As artes das camadas ficam em `docs/atlas/Filtros/` (`Relevo.png`, `Fronteiras.png`,
+  `Rotas Mar.png`), no mesmo enquadramento 2:1 da textura master, com transparência.
 - A ficha técnica para editar no Photoshop está em `docs/atlas/LEIA-ME.md`; o template
   vazio é gerado por `scripts/make-atlas-template.ps1`.
 - O MapLibre projeta fontes de imagem em Mercator; por isso a textura web é
@@ -167,15 +239,23 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
   atrás do globo). O card do lugar é da própria aplicação, não um popup do MapLibre.
 - **Textos do mapa** são marcadores HTML (`.atlas-label`) ancorados no centro da
   coordenada, com o mesmo `opacityWhenCovered: 0`; ficam em `z-index` abaixo dos pinos.
+- **Camadas de imagem** são fontes `image`/raster do MapLibre (ids `atlas-layer-*`)
+  adicionadas acima da textura base por `syncAtlasLayers`, na ordem de `order`, com
+  `raster-opacity` igual à opacidade da sessão (ou à padrão) e `raster-fade-duration: 0`.
+  São removidas do mapa quando desligadas e recarregadas quando a imagem muda.
 - Em telas largas o globo é centralizado no espaço à direita do painel
   (`map.setPadding({ left: 352 })`); no celular o painel começa recolhido e recolhe ao
   escolher um pino.
-- Clique no vazio ou `Esc` fecha o card. Os controles de zoom e “voltar à visão inicial”
-  ficam no canto inferior direito, com o indicador `zoom × faixa` acima dos botões.
+- Clique no vazio ou `Esc` fecha o card (se o popover das camadas estiver aberto, o
+  primeiro `Esc` fecha só o popover). Os controles de zoom e “voltar à visão inicial”
+  ficam no canto inferior direito, com o indicador `zoom × faixa` acima dos botões e o
+  botão flutuante de camadas logo acima deles.
 - A visibilidade dos pinos e textos é recalculada em `requestAnimationFrame` a cada
   `move`/`resize` do mapa (`onMapMove` + `applyAtlasLod` em `src/lib/atlasMap.js`).
-- **Sem WebGL**: a página mostra o mapa estático (`valenmor-preview.webp`) com os pinos
-  posicionados em Mercator (`latLonToMercator`), mantendo busca, filtros, lista e card.
+- **Sem WebGL**: a página mostra o mapa estático (`valenmor-preview.webp`) com as camadas
+  ativas empilhadas por cima dele, os pinos posicionados em Mercator
+  (`latLonToMercator`) e os textos, mantendo busca, filtros, lista, card e o controle de
+  camadas.
 
 ## Editor (`/manage-atlas`)
 
@@ -188,8 +268,17 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
 - “Novo texto” faz o mesmo para um texto do mapa: escolha tamanho e cor, clique no globo
   (ou digite as coordenadas) e arraste o texto para ajustar; o rascunho atualiza em tempo
   real conforme você digita.
-- A lista lateral tem abas **Pinos** e **Textos**, cada uma com busca própria; clicar abre
-  o item para edição. Cada linha mostra o limiar de zoom (ex.: `Cidade · ≥ 2,8`).
+- “Nova camada” abre o formulário de uma imagem sobre o globo: nome, descrição, caminho
+  da imagem (com sugestões do manifesto `atlasLayerFiles.json`), opacidade padrão
+  (slider de 5% a 100%, padrão 70%), ordem de empilhamento e “Ativar por padrão”. A
+  prévia aparece no próprio globo enquanto você digita, com a opacidade do rascunho, e
+  também no formulário; sem WebGL, a prévia aparece empilhada sobre o mapa estático.
+  Não há upload dinâmico para camadas — o arquivo vem do repositório via
+  `scripts/prepare-atlas-layer.mjs`.
+- A lista lateral tem abas **Pinos**, **Textos** e **Camadas**, cada uma com busca
+  própria; clicar abre o item para edição. Cada pino/texto mostra o limiar de zoom (ex.:
+  `Cidade · ≥ 2,8`) e cada camada mostra opacidade e ordem (ex.: `60% · ordem 1`).
+  `?camada=<id>` abre uma camada existente.
 - **Escala de visualização** (pinos e textos): o formulário mostra o padrão automático
   (“Automático — Região (zoom ≥ 2,8)”) e o botão **Personalizar** libera um slider de
   0,7 a 7 (passo 0,1) para fixar um `minZoom` manual; **Usar automático** volta a salvar
@@ -204,8 +293,8 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
 
 ## Firestore
 
-As regras de `places`, `labels` e `atlas` (leitura pública, escrita apenas do admin) estão
-em `firestore.rules`. Para publicar:
+As regras de `places`, `labels`, `layers` e `atlas` (leitura pública, escrita apenas do
+admin) estão em `firestore.rules`. Para publicar:
 
 ```powershell
 firebase deploy --only firestore:rules --project universe-wiki
@@ -214,7 +303,8 @@ firebase deploy --only firestore:rules --project universe-wiki
 ## Testes
 
 ```powershell
-node scripts/test-geo.mjs   # validação, coordenadas, Mercator, busca, filtros, contagem, textos e minZoom
-node scripts/test-lod.mjs   # faixas de zoom, limiares padrão, prioridades e anti-colisão
-npm run build               # gera o bundle (Atlas e ManageAtlas em chunks separados)
+node scripts/test-geo.mjs     # validação, coordenadas, Mercator, busca, filtros, contagem, textos e minZoom
+node scripts/test-lod.mjs     # faixas de zoom, limiares padrão, prioridades e anti-colisão
+node scripts/test-layers.mjs  # slug, validação, opacidade, ordem, padrões e busca das camadas
+npm run build                 # gera o bundle (Atlas e ManageAtlas em chunks separados)
 ```

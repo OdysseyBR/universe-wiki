@@ -14,6 +14,7 @@ import {
   resolvePinMinZoom, resolveLabelMinZoom, getPinPriority, getLabelPriority,
   resolveCollisions,
 } from '../../shared/atlasLod'
+import { resolveLayerOpacity, sortLayers } from '../../shared/atlasLayers'
 
 // O MapLibre descobre o worker pela URL do próprio módulo; com Vite (dev e
 // build) o arquivo é empacotado em outro lugar, então apontamos explicitamente.
@@ -108,6 +109,120 @@ export function createAtlasMap(container, options = {}) {
     touchPitch: false,
     ...options,
   })
+}
+
+// ─── Camadas de imagens sobre o globo ───────────────────────────────────────
+// Cada camada ativa é uma fonte `image` (WebP Mercator 2:1 com transparência)
+// exibida como raster logo acima da textura do planeta. Pinos e textos são
+// marcadores HTML e continuam por cima. A ordem vem do campo `order`.
+
+export const ATLAS_LAYER_SOURCE_PREFIX = 'atlas-layer-src-'
+export const ATLAS_LAYER_LAYER_PREFIX = 'atlas-layer-'
+
+const layerImageCache = new WeakMap()
+
+function idsForLayer(id) {
+  return {
+    sourceId: `${ATLAS_LAYER_SOURCE_PREFIX}${id}`,
+    layerId: `${ATLAS_LAYER_LAYER_PREFIX}${id}`,
+  }
+}
+
+function imageCacheFor(map) {
+  let cache = layerImageCache.get(map)
+  if (!cache) {
+    cache = new Map()
+    layerImageCache.set(map, cache)
+  }
+  return cache
+}
+
+function toOpacityMap(opacities) {
+  if (!opacities) return new Map()
+  if (opacities instanceof Map) return opacities
+  return new Map(Object.entries(opacities))
+}
+
+function currentLayerOrder(map) {
+  const style = map.getStyle?.()
+  return (style?.layers || [])
+    .map(layer => layer?.id)
+    .filter(id => typeof id === 'string' && id.startsWith(ATLAS_LAYER_LAYER_PREFIX))
+    .map(id => id.slice(ATLAS_LAYER_LAYER_PREFIX.length))
+}
+
+// Reconcilia as camadas ativas com o mapa: adiciona/remove fontes e layers
+// raster, aplica opacidade e ordem. Pode ser chamado a cada mudança de estado.
+export function syncAtlasLayers(map, layers = [], { activeIds = null, opacities = null } = {}) {
+  if (!map) return
+  const activeSet = activeIds == null
+    ? new Set()
+    : (activeIds instanceof Set ? activeIds : new Set(activeIds))
+  const opacityMap = toOpacityMap(opacities)
+  const cache = imageCacheFor(map)
+  const desired = sortLayers((layers || []).filter(layer => layer?.id && activeSet.has(layer.id)))
+  const desiredIds = new Set(desired.map(layer => layer.id))
+
+  // Remove camadas desativadas/excluídas.
+  for (const id of currentLayerOrder(map)) {
+    if (desiredIds.has(id)) continue
+    const { sourceId, layerId } = idsForLayer(id)
+    if (map.getLayer(layerId)) map.removeLayer(layerId)
+    if (map.getSource(sourceId)) map.removeSource(sourceId)
+    cache.delete(id)
+  }
+
+  // Adiciona/atualiza as ativas.
+  for (const layer of desired) {
+    const { sourceId, layerId } = idsForLayer(layer.id)
+    const image = String(layer.image || '').trim()
+    if (!image) continue
+
+    const cachedImage = cache.get(layer.id)
+    if (map.getSource(sourceId) && cachedImage !== image) {
+      if (map.getLayer(layerId)) map.removeLayer(layerId)
+      map.removeSource(sourceId)
+    }
+    if (!map.getSource(sourceId)) {
+      map.addSource(sourceId, {
+        type: 'image',
+        url: image,
+        coordinates: [
+          [-180, MERCATOR_MAX_LAT],
+          [180, MERCATOR_MAX_LAT],
+          [180, -MERCATOR_MAX_LAT],
+          [-180, -MERCATOR_MAX_LAT],
+        ],
+      })
+      cache.set(layer.id, image)
+    }
+    if (!map.getLayer(layerId)) {
+      map.addLayer({
+        id: layerId,
+        type: 'raster',
+        source: sourceId,
+        paint: {
+          'raster-opacity': resolveLayerOpacity(layer, opacityMap.get(layer.id)),
+          'raster-fade-duration': 0,
+          'raster-resampling': 'linear',
+        },
+      })
+    } else {
+      map.setPaintProperty(layerId, 'raster-opacity', resolveLayerOpacity(layer, opacityMap.get(layer.id)))
+    }
+  }
+
+  // Reordena só quando necessário (menor `order` embaixo, maior em cima).
+  const current = currentLayerOrder(map)
+  const wanted = desired
+    .filter(layer => map.getLayer(idsForLayer(layer.id).layerId))
+    .map(layer => layer.id)
+  if (current.join('|') !== wanted.join('|')) {
+    for (const layer of desired) {
+      const { layerId } = idsForLayer(layer.id)
+      if (map.getLayer(layerId)) map.moveLayer(layerId)
+    }
+  }
 }
 
 export function updatePlaceMarker(el, place, selected = false) {
