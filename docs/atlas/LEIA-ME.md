@@ -11,6 +11,7 @@ Arquivos desta pasta:
 | `Mapa_para_a_Wiki V4.png` | Arte master atual do globo (8192×4096, equiretangular 2:1). |
 | `Filtros/Relevo.png`, `Filtros/Fronteiras.png`, `Filtros/Rotas Mar.png`, `Filtros/Placas Tectônicas.png` | Artes das camadas sobrepostas ao globo (8192×4096, RGBA, 2:1). |
 | `../../scripts/prepare-atlas-layer.mjs` | Converte uma arte de camada para WebP Mercator com transparência em `public/atlas/layers/`. |
+| `../../scripts/prepare-atlas-relief.mjs` | Classifica `Filtros/Relevo.png` em elevações e gera a pirâmide DEM do relevo 3D em `public/atlas/relief-dem/`. |
 
 ## Ficha técnica
 
@@ -88,8 +89,10 @@ Baseado no mapa atual, mas você pode ajustar:
 
 ## Camadas de imagem (Filtros)
 
-As camadas (relevo, fronteiras, rotas marítimas…) são imagens **sobrepostas** à textura
-do globo, exibidas pelo visitante no botão de camadas do `/atlas`. Requisitos da arte:
+As camadas de imagem (relevo plano, fronteiras, rotas marítimas…) são imagens
+**sobrepostas** à textura do globo, exibidas pelo visitante no botão de camadas do
+`/atlas` (o relevo 3D, que usa o mesmo `Relevo.png` como origem, tem a seção própria
+abaixo). Requisitos da arte:
 
 - **Equiretangular 2:1** (ex.: 8192×4096), no **mesmo enquadramento** da textura master
   (`Mapa_para_a_Wiki V4.png`), para as feições caírem sobre os mesmos continentes;
@@ -118,6 +121,33 @@ para deixar a textura aparecer entre as feições.
 Depois de gerar o arquivo, cadastre/edite a camada em `/manage-atlas`, aba **Camadas**
 (nome exibido, descrição, imagem `/atlas/layers/<slug>.webp`, opacidade padrão, ordem e
 “Ativar por padrão”). Não há upload de camadas pelo editor: a imagem vem do repositório.
+
+### Relevo 3D (pirâmide DEM)
+
+A camada **Relevo 3D** é uma camada separada com `renderMode: 'relief3d'` que usa o
+terreno nativo do MapLibre em vez de uma imagem sobreposta. Ela reaproveita
+`Filtros/Relevo.png` (a mesma arte do relevo plano, que continua sendo a imagem de
+reserva) e precisa de uma pirâmide de tiles **raster-dem Mercator**:
+
+```powershell
+node scripts/prepare-atlas-relief.mjs
+```
+
+- Lê `docs/atlas/Filtros/Relevo.png` (equiretangular 2:1, RGBA) e usa o canal alfa para
+  separar oceano e terra;
+- classifica as 10 faixas de cor da arte (`SOURCE_PALETTE` no script) nas elevações
+  nominais de 40 m a 1.640 m (`shared/atlasRelief.js`), suaviza as alturas somente entre
+  pixels de terra e mantém o oceano em 0 m (transparente na rampa do site);
+- gera `public/atlas/relief-dem/{z}/{x}/{y}.webp` nos zooms 0–4, tiles de 512 px em WebP
+  sem perda, codificação Terrain-RGB do Mapbox (341 tiles, cerca de 3,75 MB);
+- as cores exatas da rampa (`#B1FF82` → … → `#191A1A`), o exagero do terreno (31×) e o
+  sombreamento ficam em `shared/atlasRelief.js`; o site não pinta cores nos tiles.
+
+No editor, escolha **Modo de renderização → Relevo 3D (terreno)** e informe
+`/atlas/layers/relevo.webp` como imagem de reserva (usada na prévia do editor, em
+navegadores sem WebGL2 e se os tiles DEM falharem). Se a arte de origem mudar de paleta,
+atualize `SOURCE_PALETTE` no script antes de regerar os tiles; depois rode
+`node scripts/test-relief.mjs` para conferir a pirâmide e o alinhamento com a arte.
 
 ## Regerar o template
 

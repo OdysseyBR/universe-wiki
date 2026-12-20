@@ -31,7 +31,8 @@ import {
 import {
   LAYER_DEFAULT_OPACITY, LAYER_OPACITY_MIN, LAYER_OPACITY_MAX,
   LAYER_DESCRIPTION_MAX, LAYER_NAME_MAX,
-  normalizeLayerOpacity, validateLayer, filterLayers, formatLayerOpacity,
+  LAYER_RENDER_MODE_IMAGE, LAYER_RENDER_MODE_RELIEF3D,
+  normalizeLayerOpacity, normalizeLayerRenderMode, validateLayer, filterLayers, formatLayerOpacity,
   getNextLayerOrder, isLayerImagePath,
 } from '../../shared/atlasLayers'
 import atlasLayerFiles from '../generated/atlasLayerFiles.json'
@@ -51,6 +52,7 @@ const EMPTY_LABEL_FORM = {
 const EMPTY_LAYER_FORM = {
   kind: 'layer', id: '', name: '', description: '', image: '',
   opacity: String(LAYER_DEFAULT_OPACITY), defaultVisible: false, order: '',
+  renderMode: LAYER_RENDER_MODE_IMAGE,
 }
 
 const inputClass = 'w-full rounded border border-wiki-border bg-wiki-surface px-2 py-1.5 text-sm text-wiki-text outline-none transition-colors focus:border-wiki-teal'
@@ -100,6 +102,7 @@ function formFromLayer(layer) {
     opacity: String(normalizeLayerOpacity(layer.opacity)),
     defaultVisible: !!layer.defaultVisible,
     order: layer.order === undefined || layer.order === null ? '' : String(layer.order),
+    renderMode: normalizeLayerRenderMode(layer.renderMode),
   }
 }
 
@@ -578,6 +581,9 @@ export default function ManageAtlas() {
   const previewLayerImage = form?.kind === 'layer' ? form.image.trim() : ''
   const previewLayerOpacity = form?.kind === 'layer' ? normalizeLayerOpacity(form.opacity) : 0
   const previewLayerId = form?.kind === 'layer' ? (form.id || '__draft__') : ''
+  const previewLayerRenderMode = form?.kind === 'layer'
+    ? normalizeLayerRenderMode(form.renderMode)
+    : LAYER_RENDER_MODE_IMAGE
 
   useEffect(() => {
     const map = mapRef.current
@@ -588,13 +594,18 @@ export default function ManageAtlas() {
     }
     syncAtlasLayers(
       map,
-      [{ id: previewLayerId, image: previewLayerImage, opacity: previewLayerOpacity }],
+      [{
+        id: previewLayerId,
+        image: previewLayerImage,
+        opacity: previewLayerOpacity,
+        renderMode: previewLayerRenderMode,
+      }],
       {
         activeIds: new Set([previewLayerId]),
         opacities: new Map([[previewLayerId, previewLayerOpacity]]),
       }
     )
-  }, [previewLayerId, previewLayerImage, previewLayerOpacity, mapReady, mapError])
+  }, [previewLayerId, previewLayerImage, previewLayerOpacity, previewLayerRenderMode, mapReady, mapError])
 
   // ── Prévia do zoom público (limiares + anti-colisão) ─────────────────────
   // Sem a prévia, o editor mostra todos os itens para facilitar a edição.
@@ -687,6 +698,7 @@ export default function ManageAtlas() {
           opacity: form.opacity,
           defaultVisible: form.defaultVisible,
           order: form.order,
+          renderMode: form.renderMode,
         }
       : isLabel
         ? { text: form.text, size: form.size, color: form.color, lat: form.lat, lon: form.lon, minZoom }
@@ -947,13 +959,29 @@ export default function ManageAtlas() {
                     </div>
 
                     <div>
-                      <label className={labelClass} htmlFor="atlas-layer-image">Imagem *</label>
+                      <label className={labelClass} htmlFor="atlas-layer-render-mode">Modo de renderização</label>
+                      <select id="atlas-layer-render-mode" value={form.renderMode} onChange={e => update('renderMode', e.target.value)} className={inputClass}>
+                        <option value={LAYER_RENDER_MODE_IMAGE}>Imagem sobreposta</option>
+                        <option value={LAYER_RENDER_MODE_RELIEF3D}>Relevo 3D (terreno)</option>
+                      </select>
+                      <p className="mt-0.5 text-[10px] text-wiki-text-muted">
+                        {form.renderMode === LAYER_RENDER_MODE_RELIEF3D
+                          ? 'Usa o terreno nativo do MapLibre com os tiles de /atlas/relief-dem. A imagem abaixo fica como reserva sem WebGL2 ou se o relevo falhar.'
+                          : 'Imagem Mercator 2:1 com transparência, empilhada sobre o globo.'}
+                      </p>
+                      {errors.renderMode && <p className={errorClass}>{errors.renderMode}</p>}
+                    </div>
+
+                    <div>
+                      <label className={labelClass} htmlFor="atlas-layer-image">{form.renderMode === LAYER_RENDER_MODE_RELIEF3D ? 'Imagem de reserva *' : 'Imagem *'}</label>
                       <input id="atlas-layer-image" type="text" list="atlas-layer-files" value={form.image} onChange={e => update('image', e.target.value)} maxLength={500} placeholder="/atlas/layers/relevo.webp" className={inputClass} />
                       <datalist id="atlas-layer-files">
                         {atlasLayerFiles.map(url => <option key={url} value={url} />)}
                       </datalist>
                       <p className="mt-0.5 text-[10px] text-wiki-text-muted">
-                        Gere o arquivo com <code>node scripts/prepare-atlas-layer.mjs</code> e use o caminho impresso.
+                        {form.renderMode === LAYER_RENDER_MODE_RELIEF3D
+                          ? 'Gere o relevo 3D com node scripts/prepare-atlas-relief.mjs. A imagem de reserva costuma ser /atlas/layers/relevo.webp.'
+                          : <>Gere o arquivo com <code>node scripts/prepare-atlas-layer.mjs</code> e use o caminho impresso.</>}
                       </p>
                       {errors.image && <p className={errorClass}>{errors.image}</p>}
                       {form.image && (

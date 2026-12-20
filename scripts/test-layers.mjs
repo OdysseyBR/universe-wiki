@@ -8,6 +8,9 @@ import {
   normalizeLayerOrder, isValidLayerOrder, isLayerImagePath,
   normalizeLayer, validateLayer, sortLayers, getDefaultActiveLayerIds,
   getNextLayerOrder, resolveLayerOpacity, formatLayerOpacity, filterLayers,
+  LAYER_RENDER_MODE_IMAGE, LAYER_RENDER_MODE_RELIEF3D, LAYER_RENDER_MODES,
+  normalizeLayerRenderMode, isValidLayerRenderMode, isRelief3DLayer,
+  activateLayer, resolveLayerToggle, normalizeActiveLayerIds,
 } from '../shared/atlasLayers.js'
 
 let failures = 0
@@ -63,6 +66,15 @@ console.log('\n== normalização e validação ==')
   })
   check('normaliza campos', n.name === 'Relevo' && n.description === 'Montanhas' && n.image === '/atlas/layers/relevo.webp' && n.opacity === 0.6 && n.defaultVisible === true && n.order === 1, JSON.stringify(n))
   check('booleanos em string', normalizeLayer({ defaultVisible: 'false' }).defaultVisible === false && normalizeLayer({ defaultVisible: '1' }).defaultVisible === true)
+  check('renderMode padrão é image', normalizeLayer({}).renderMode === LAYER_RENDER_MODE_IMAGE)
+  check('normaliza renderMode relief3d', normalizeLayer({ renderMode: ' RELIEF3D ' }).renderMode === LAYER_RENDER_MODE_RELIEF3D)
+  check('renderMode desconhecido vira image', normalizeLayer({ renderMode: 'outro' }).renderMode === LAYER_RENDER_MODE_IMAGE)
+  const relief = validateLayer({ name: 'Relevo 3D', image: '/atlas/layers/relevo.webp', renderMode: 'relief3d' })
+  check('aceita renderMode relief3d', relief.ok && relief.value.renderMode === LAYER_RENDER_MODE_RELIEF3D, JSON.stringify(relief.errors))
+  const badMode = validateLayer({ name: 'X', image: '/atlas/layers/a.webp', renderMode: 'globo' })
+  check('rejeita renderMode inválido', !badMode.ok && !!badMode.errors.renderMode, JSON.stringify(badMode.errors))
+  check('constantes de renderMode', LAYER_RENDER_MODES.join(',') === 'image,relief3d' && isValidLayerRenderMode('image') && isValidLayerRenderMode('relief3d') && !isValidLayerRenderMode('x'))
+  check('isRelief3DLayer', isRelief3DLayer({ renderMode: 'relief3d' }) && !isRelief3DLayer({}) && !isRelief3DLayer({ renderMode: 'image' }))
 }
 {
   const ok = validateLayer({ name: 'Relevo', image: '/atlas/layers/relevo.webp' })
@@ -99,6 +111,33 @@ console.log('\n== ordenação e padrões ==')
   check('defaultVisible ordenado', JSON.stringify(getDefaultActiveLayerIds(layers)) === JSON.stringify(['a', 'd']))
   check('próxima ordem = máx + 1', getNextLayerOrder(layers) === 4)
   check('próxima ordem sem camadas = 1', getNextLayerOrder([]) === 1)
+}
+
+console.log('\n== relevo 3D e exclusão mútua ==')
+{
+  const layers = [
+    { id: 'plano', name: 'Relevo', image: '/atlas/layers/relevo.webp', order: 1, defaultVisible: true, renderMode: 'image' },
+    { id: 'tresd', name: 'Relevo 3D', image: '/atlas/layers/relevo.webp', order: 1, defaultVisible: true, renderMode: 'relief3d' },
+    { id: 'fronteiras', name: 'Fronteiras', image: '/atlas/layers/fronteiras.webp', order: 2, defaultVisible: true },
+    { id: 'outra3d', name: 'Outro 3D', image: '/atlas/layers/relevo.webp', order: 3, defaultVisible: false, renderMode: 'relief3d' },
+  ]
+  const defaults = getDefaultActiveLayerIds(layers)
+  check('3D prevalece sobre a plana de mesma imagem', defaults.includes('tresd') && !defaults.includes('plano') && defaults.includes('fronteiras'), defaults.join(','))
+  check('plana continua podendo ser ligada', activateLayer(layers, new Set(), 'plano').has('plano'))
+  const comPlano = new Set(['plano'])
+  check('ligar 3D desliga a plana de mesma imagem', resolveLayerToggle(layers, comPlano, 'tresd').has('tresd') && !resolveLayerToggle(layers, comPlano, 'tresd').has('plano'))
+  const com3d = new Set(['tresd', 'fronteiras'])
+  const ligouPlano = resolveLayerToggle(layers, com3d, 'plano')
+  check('ligar plana desliga a 3D correspondente', ligouPlano.has('plano') && !ligouPlano.has('tresd') && ligouPlano.has('fronteiras'))
+  const ligouOutra = resolveLayerToggle(layers, new Set(['plano', 'tresd', 'fronteiras']), 'outra3d')
+  check('ligar outra 3D desliga as demais 3D e a plana', ligouOutra.has('outra3d') && !ligouOutra.has('tresd') && !ligouOutra.has('plano') && ligouOutra.has('fronteiras'))
+  const desligou = resolveLayerToggle(layers, new Set(['tresd']), 'tresd')
+  check('desligar só remove a própria camada', !desligou.has('tresd') && desligou.size === 0)
+  const normalizado = normalizeActiveLayerIds(layers, new Set(['plano', 'tresd', 'outra3d', 'sumiu', 'fronteiras']))
+  check('normaliza conflitos: maior 3D vence', normalizado.has('outra3d') && !normalizado.has('tresd') && !normalizado.has('plano') && normalizado.has('fronteiras') && !normalizado.has('sumiu'), [...normalizado].join(','))
+  const naoMuta = new Set(['plano'])
+  resolveLayerToggle(layers, naoMuta, 'tresd')
+  check('não muta o Set recebido', naoMuta.size === 1 && naoMuta.has('plano'))
 }
 
 console.log('\n== busca ==')

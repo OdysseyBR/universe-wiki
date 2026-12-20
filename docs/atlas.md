@@ -4,12 +4,13 @@ O atlas é o “Google Maps do universo”: um globo 3D navegável de **Valenmor
 textos do mapa cadastrados no Firestore, busca, filtros por tipo e um editor
 administrativo. O **zoom é o eixo central**: com o globo afastado nada aparece; ao
 aproximar, pinos e textos vão surgindo conforme a escala de cada item, e a anti-colisão
-decide o que cabe na tela. Sobre o globo também é possível ligar **camadas de imagem**
-(relevo, fronteiras, rotas marítimas, placas tectônicas etc.), cada uma com opacidade própria. A lógica
-geográfica fica em `shared/geo.js`, a de zoom/níveis de detalhe em
-`shared/atlasLod.js` e a das camadas em `shared/atlasLayers.js` (módulos **puros**, sem
-React/Firebase), para serem reaproveitados pelo site, pelas funções da Vercel e pelo
-futuro app mobile.
+decide o que cabe na tela. Sobre o globo também é possível ligar **camadas** (relevo 3D
+no terreno nativo do MapLibre, relevo plano, fronteiras, rotas marítimas, placas tectônicas
+etc.), cada uma com opacidade própria. A lógica geográfica fica em `shared/geo.js`, a de
+zoom/níveis de detalhe em `shared/atlasLod.js`, a das camadas em
+`shared/atlasLayers.js` e a do relevo 3D (rampa, alturas e tiles DEM) em
+`shared/atlasRelief.js` (módulos **puros**, sem React/Firebase), para serem reaproveitados
+pelo site, pelas funções da Vercel e pelo futuro app mobile.
 
 ## Rotas
 
@@ -27,16 +28,20 @@ futuro app mobile.
 | --- | --- |
 | `shared/geo.js` | Tipos de pino, textos do mapa (tamanhos/cores), coordenadas, Mercator, validação, busca/filtros e contagem. |
 | `shared/atlasLod.js` | Faixas de zoom, zoom mínimo padrão (pinos/textos), prioridades e anti-colisão na tela. |
-| `shared/atlasLayers.js` | Camadas: slug, validação, opacidade, ordem, padrões de ativação e busca. |
+| `shared/atlasLayers.js` | Camadas: slug, `renderMode` (`image`/`relief3d`), validação, opacidade, ordem, padrões de ativação, exclusão mútua e busca. |
+| `shared/atlasRelief.js` | Relevo 3D: rampa hipsométrica exata, alturas das faixas, exagero, expressão do `color-relief`, sombreamento e codificação Terrain-RGB. |
 | `scripts/test-geo.mjs` | Testes puros do atlas (`node scripts/test-geo.mjs`). |
 | `scripts/test-lod.mjs` | Testes puros do zoom/LOD e da anti-colisão (`node scripts/test-lod.mjs`). |
 | `scripts/test-layers.mjs` | Testes puros das camadas (`node scripts/test-layers.mjs`). |
 | `scripts/test-lighting.mjs` | Testes puros da iluminação do globo (`node scripts/test-lighting.mjs`). |
+| `scripts/test-relief.mjs` | Testes da rampa, codificação Terrain-RGB, camadas do relevo e dos tiles gerados (`node scripts/test-relief.mjs`). |
 | `scripts/prepare-atlas-layer.mjs` | Converte a arte 2:1 com transparência para camada WebP Mercator e atualiza o manifesto do editor. |
+| `scripts/prepare-atlas-relief.mjs` | Classifica `docs/atlas/Filtros/Relevo.png` e gera a pirâmide DEM Mercator do relevo 3D em `public/atlas/relief-dem/`. |
 | `src/generated/atlasLayerFiles.json` | Lista das camadas disponíveis em `/atlas/layers/`, sugerida no editor. |
 | `src/lib/atlas.js` | Coleções `places`, `labels` e `layers` no Firestore (tempo real, criar, editar, excluir). |
 | `src/lib/atlasLighting.js` | Camada custom WebGL `atlas-lighting`: sombra e brilho de atmosfera presos à câmera, aplicados em runtime sobre o globo e as camadas raster. |
-| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, iluminação, camadas raster (`syncAtlasLayers`), pinos e textos em HTML; aplica o LOD (`applyAtlasLod`). |
+| `src/lib/atlasRelief.js` | Relevo 3D no MapLibre: fontes `raster-dem`, camadas `color-relief`/`hillshade`, `setTerrain`, opacidade e remoção. |
+| `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, iluminação, camadas raster e relevo 3D (`syncAtlasLayers`), pinos e textos em HTML; aplica o LOD (`applyAtlasLod`). |
 | `src/pages/Atlas.jsx` | Página pública: globo, textos, pinos, camadas, busca, filtros, lista, card e fallback sem WebGL. |
 | `src/pages/ManageAtlas.jsx` | Editor: pinos, textos e camadas, clique/arraste no globo, formulário, upload e vínculo de artigo. |
 | `src/components/atlas/TypeIcon.jsx` | Ícone lucide de cada tipo de pino. |
@@ -44,6 +49,7 @@ futuro app mobile.
 | `public/atlas/valenmor.webp` | Textura web do planeta (4096×2048, Mercator, 2:1). |
 | `public/atlas/valenmor-preview.webp` | Miniatura 1024×512 para o fallback sem WebGL. |
 | `public/atlas/layers/*.webp` | Camadas Mercator 2:1 com transparência (4096×2048, WebP com alfa). |
+| `public/atlas/relief-dem/{z}/{x}/{y}.webp` | Pirâmide DEM Mercator do relevo 3D (zooms 0–4, tiles 512 px, WebP sem perda, Terrain-RGB). |
 | `public/atlas/stars.webp` | Campo de estrelas exibido atrás do globo (canvas transparente). |
 | `firestore.rules` | Leitura pública e escrita apenas do admin em `places`, `labels`, `layers` (e `atlas`). |
 | `api/sitemap.js` | Inclui `/atlas` no sitemap. |
@@ -125,10 +131,11 @@ fronteiras, rotas marítimas, placas tectônicas etc. Cada documento da coleçã
 | --- | --- | --- |
 | `name` | sim | Até 120 caracteres; aparece no popover de camadas e na lista do editor. |
 | `description` | não | Até 300 caracteres; texto de apoio no popover. |
-| `image` | sim | Caminho em `/atlas/layers/<slug>.webp` (ou `.png`) gerado pelo script, ou URL `http(s)`. |
+| `image` | sim | Caminho em `/atlas/layers/<slug>.webp` (ou `.png`) gerado pelo script, ou URL `http(s)`. No relevo 3D, é a imagem plana de reserva/prévia. |
 | `opacity` | não | Opacidade padrão entre 0,05 e 1 (padrão **0,7**), guardada em centésimos. |
 | `defaultVisible` | não | Se `true`, a camada já abre ligada na primeira visita ao `/atlas`. |
 | `order` | não | Inteiro de 0 a 9999; **menor fica embaixo**, maior fica em cima (padrão 0). |
+| `renderMode` | não | `image` (padrão, documentos antigos) ou `relief3d` (terreno nativo do MapLibre com a pirâmide DEM). |
 | `createdAt`, `updatedAt` | — | Gravados pelo servidor. |
 
 A validação/normalização fica em `validateLayer` (`shared/atlasLayers.js`), usada pelo
@@ -149,9 +156,12 @@ formulário e por `src/lib/atlas.js`.
 - **Empilhamento:** cada camada ativa é uma fonte `image`/raster do MapLibre logo acima
   da textura base, abaixo da camada de iluminação (`atlas-lighting`) e dos marcadores HTML
   de pinos e textos; a ordem visual segue o campo `order`. Trocar a imagem de uma camada
-  recarrega a fonte correspondente.
+  recarrega a fonte correspondente. O relevo 3D ocupa duas camadas (`color-relief` e
+  `hillshade`) na posição do seu `order`, também abaixo de `atlas-lighting`; as demais
+  camadas raster são desenhadas drapeadas sobre o terreno.
 - **Sem WebGL:** o fallback estático empilha as mesmas imagens Mercator entre a prévia
-  do mapa e os pinos/textos, com a mesma ordem e opacidade.
+  do mapa e os pinos/textos, com a mesma ordem e opacidade. Uma camada 3D aparece como
+  sua imagem plana de reserva.
 - **Arte e script:** a arte de entrada é equiretangular 2:1 (ex.: 8192×4096), **PNG/WebP
   com transparência** e o mesmo enquadramento da textura master. O script pré-distorce
   para Mercator preservando o alfa (amostragem com alfa pré-multiplicado para não criar
@@ -172,12 +182,50 @@ node scripts/prepare-atlas-layer.mjs "docs/atlas/Filtros/Placas Tectônicas.png"
 
 Conjunto inicial publicado no repositório:
 
-| Camada | Arquivo | Ordem | Opacidade inicial | Ativa por padrão |
-| --- | --- | ---: | ---: | --- |
-| Relevo | `/atlas/layers/relevo.webp` | 1 | 60% | sim |
-| Fronteiras | `/atlas/layers/fronteiras.webp` | 2 | 70% | não |
-| Rotas Marítimas | `/atlas/layers/rotas-maritimas.webp` | 3 | 80% | não |
-| Placas Tectônicas | `/atlas/layers/placas-tectonicas.webp` | 4 | 70% | não |
+| Camada | Modo | Arquivo | Ordem | Opacidade inicial | Ativa por padrão |
+| --- | --- | --- | ---: | ---: | --- |
+| Relevo 3D | `relief3d` | `/atlas/relief-dem/` (reserva `/atlas/layers/relevo.webp`) | 1 | 60% | sim |
+| Relevo | `image` | `/atlas/layers/relevo.webp` | 1 | 60% | não |
+| Fronteiras | `image` | `/atlas/layers/fronteiras.webp` | 2 | 70% | não |
+| Rotas Marítimas | `image` | `/atlas/layers/rotas-maritimas.webp` | 3 | 80% | não |
+| Placas Tectônicas | `image` | `/atlas/layers/placas-tectonicas.webp` | 4 | 70% | não |
+
+### Relevo 3D (`renderMode: 'relief3d'`)
+
+O relevo 3D é uma camada independente que usa o **terreno nativo do MapLibre**
+(`raster-dem` + `map.setTerrain`) em vez de uma imagem sobreposta. A imagem do campo
+`image` (`/atlas/layers/relevo.webp`) continua servindo de prévia e de reserva plana.
+
+- **Rampa exata (10 faixas nítidas):** `#B1FF82` → `#FEF381` → `#FFD85F` → `#FFB631` →
+  `#FD8025` → `#D96C2C` → `#A65432` → `#734124` → `#42281A` → `#191A1A`, do relevo comum
+  às formações mais altas. As cores são aplicadas por `color-relief`; como o MapLibre só
+  interpola linearmente, cada limiar tem dois stops separados por 0,05 m, garantindo
+  faixas nítidas com as cores exatas. O sombreamento (`hillshade`) entra por cima com luz
+  presa ao viewport (`anchor: 'viewport'`, direção 315°, alinhada à luz de
+  `atlas-lighting`) e alfa proporcional à opacidade da camada.
+- **Alturas e exagero:** os tiles codificam elevações nominais de **40 m a 1.640 m** em
+  Terrain-RGB (Mapbox); o oceano é **0 m** e fica transparente na rampa, deixando a textura
+  base e as Rotas Marítimas aparecerem. O `setTerrain` usa exagero **31×** (pico de
+  ~50,8 km, cerca de 0,8% do raio do globo), configurável em `shared/atlasRelief.js`
+  (`ATLAS_RELIEF_EXAGGERATION`, `ATLAS_RELIEF_BAND_ELEVATIONS`).
+- **Tiles DEM:** `scripts/prepare-atlas-relief.mjs` lê `docs/atlas/Filtros/Relevo.png`
+  (8192×4096 RGBA), separa terra/oceano pelo alfa, classifica as 10 cores de origem,
+  suaviza as alturas só entre pixels de terra e grava `public/atlas/relief-dem/{z}/{x}/{y}.webp`
+  (zooms 0–4, tiles Mercator 512 px, WebP sem perda, 341 tiles, ~3,75 MB). O MapLibre
+  usa duas fontes `raster-dem` apontando para os mesmos tiles (uma para o terreno e outra
+  para cor/sombra), como recomendado para evitar conflito de preparo.
+- **Exclusão mútua:** ligar o relevo 3D desliga as outras camadas 3D e as camadas planas
+  que usam a mesma imagem de reserva (o “Relevo” plano); ligar a camada plana desliga a
+  3D correspondente. Se dois padrões conflitarem, o relevo 3D prevalece (`getDefaultActiveLayerIds`
+  / `normalizeActiveLayerIds`). Trocar de plano para 3D (ou vice-versa) é imediato, sem
+  recarregar a página.
+- **Reserva e falhas:** sem WebGL2, a camada 3D usa a imagem plana de reserva; se os
+  tiles DEM falharem ao carregar, o terreno é removido e a imagem plana assume pelo resto
+  da sessão, sem quebrar o mapa. A iluminação `atlas-lighting` continua por cima do
+  terreno.
+- **No editor:** o formulário da camada tem o campo **Modo de renderização** (`Imagem
+  sobreposta` ou `Relevo 3D (terreno)`); no modo 3D o campo de imagem vira **Imagem de
+  reserva** e a prévia no globo já mostra o terreno com a opacidade do rascunho.
 
 ## Zoom e níveis de detalhe (LOD)
 
@@ -264,6 +312,12 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
   ordem de `order`, com `raster-opacity` igual à opacidade da sessão (ou à padrão) e
   `raster-fade-duration: 0`. São removidas do mapa quando desligadas e recarregadas quando
   a imagem muda.
+- **Relevo 3D** é reconciliado pelo mesmo `syncAtlasLayers`: quando ativo (e com WebGL2),
+  cria as fontes `raster-dem` `atlas-relief-dem-terrain` e `atlas-relief-dem-color`, as
+  camadas `atlas-relief-color` (`color-relief`) e `atlas-relief-shade` (`hillshade`) e aplica
+  `setTerrain({ source, exaggeration: 31 })`; a opacidade da camada controla tanto o
+  `color-relief-opacity` quanto o alfa do `hillshade`. Ao desligar (ou em falha), o terreno
+  é removido antes das fontes e as camadas `atlas-relief-*` saem do mapa.
 - Em telas largas o globo é centralizado no espaço à direita do painel
   (`map.setPadding({ left: 352 })`); no celular o painel começa recolhido e recolhe ao
   escolher um pino.
@@ -289,13 +343,15 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
 - “Novo texto” faz o mesmo para um texto do mapa: escolha tamanho e cor, clique no globo
   (ou digite as coordenadas) e arraste o texto para ajustar; o rascunho atualiza em tempo
   real conforme você digita.
-- “Nova camada” abre o formulário de uma imagem sobre o globo: nome, descrição, caminho
-  da imagem (com sugestões do manifesto `atlasLayerFiles.json`), opacidade padrão
-  (slider de 5% a 100%, padrão 70%), ordem de empilhamento e “Ativar por padrão”. A
-  prévia aparece no próprio globo enquanto você digita, com a opacidade do rascunho, e
+- “Nova camada” abre o formulário de uma imagem sobre o globo ou de relevo 3D: nome,
+  descrição, **Modo de renderização** (`Imagem sobreposta` ou `Relevo 3D (terreno)`),
+  caminho da imagem (com sugestões do manifesto `atlasLayerFiles.json`; no modo 3D é a
+  imagem de reserva), opacidade padrão (slider de 5% a 100%, padrão 70%), ordem de
+  empilhamento e “Ativar por padrão”. A prévia aparece no próprio globo enquanto você
+  digita, com a opacidade do rascunho — inclusive o terreno 3D com `setTerrain` — e
   também no formulário; sem WebGL, a prévia aparece empilhada sobre o mapa estático.
   Não há upload dinâmico para camadas — o arquivo vem do repositório via
-  `scripts/prepare-atlas-layer.mjs`.
+  `scripts/prepare-atlas-layer.mjs` (e o relevo 3D via `scripts/prepare-atlas-relief.mjs`).
 - A lista lateral tem abas **Pinos**, **Textos** e **Camadas**, cada uma com busca
   própria; clicar abre o item para edição. Cada pino/texto mostra o limiar de zoom (ex.:
   `Cidade · ≥ 2,8`) e cada camada mostra opacidade e ordem (ex.: `60% · ordem 1`).
@@ -328,5 +384,6 @@ node scripts/test-geo.mjs     # validação, coordenadas, Mercator, busca, filtr
 node scripts/test-lod.mjs     # faixas de zoom, limiares padrão, prioridades e anti-colisão
 node scripts/test-layers.mjs  # slug, validação, opacidade, ordem, padrões e busca das camadas
 node scripts/test-lighting.mjs # vetor de luz, matrizes, malha, sombra e projeção do halo
+node scripts/test-relief.mjs  # rampa, alturas, Terrain-RGB, camadas do relevo e tiles DEM gerados
 npm run build                 # gera o bundle (Atlas e ManageAtlas em chunks separados)
 ```

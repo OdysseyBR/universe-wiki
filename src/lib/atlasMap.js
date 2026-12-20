@@ -14,11 +14,15 @@ import {
   resolvePinMinZoom, resolveLabelMinZoom, getPinPriority, getLabelPriority,
   resolveCollisions,
 } from '../../shared/atlasLod'
-import { resolveLayerOpacity, sortLayers } from '../../shared/atlasLayers'
+import { isRelief3DLayer, resolveLayerOpacity, sortLayers } from '../../shared/atlasLayers'
 import {
   ATLAS_LIGHTING_LAYER_ID, ATLAS_LIGHT_DIRECTION,
   createAtlasLightingLayer, mapLightPositionFor,
 } from './atlasLighting'
+import {
+  ATLAS_RELIEF_LAYER_IDS, ATLAS_RELIEF_SOURCE_PREFIX,
+  ensureAtlasReliefTerrain, removeAtlasReliefTerrain, supportsReliefTerrain,
+} from './atlasRelief'
 
 // O MapLibre descobre o worker pela URL do próprio módulo; com Vite (dev e
 // build) o arquivo é empacotado em outro lugar, então apontamos explicitamente.
@@ -174,7 +178,7 @@ function beforeLightingId(map) {
   return map.getLayer(ATLAS_LIGHTING_LAYER_ID) ? ATLAS_LIGHTING_LAYER_ID : undefined
 }
 
-function currentLayerOrder(map) {
+function currentRasterLayerOrder(map) {
   const style = map.getStyle?.()
   return (style?.layers || [])
     .map(layer => layer?.id)
@@ -182,8 +186,54 @@ function currentLayerOrder(map) {
     .map(id => id.slice(ATLAS_LAYER_LAYER_PREFIX.length))
 }
 
+// Pilha das camadas do atlas abaixo da iluminação, incluindo o par
+// color-relief/hillshade do relevo 3D quando presente.
+function currentAtlasStack(map) {
+  const reliefIds = new Set(ATLAS_RELIEF_LAYER_IDS)
+  const style = map.getStyle?.()
+  return (style?.layers || [])
+    .map(layer => layer?.id)
+    .filter(id => typeof id === 'string'
+      && (id.startsWith(ATLAS_LAYER_LAYER_PREFIX) || reliefIds.has(id)))
+}
+
+// Falha de carregamento dos tiles DEM: o relevo 3D cai para a imagem plana de
+// reserva pelo resto da sessão, sem quebrar o mapa.
+const reliefStates = new WeakMap()
+function reliefStateFor(map) {
+  let state = reliefStates.get(map)
+  if (!state) {
+    state = { failed: false, listening: false, lastLayers: null, lastOptions: null }
+    reliefStates.set(map, state)
+  }
+  return state
+}
+
+function ensureReliefErrorListener(map, state) {
+  if (state.listening) return
+  state.listening = true
+  map.on('error', event => {
+    const sourceId = event?.sourceId
+    if (!sourceId || !String(sourceId).startsWith(ATLAS_RELIEF_SOURCE_PREFIX)) return
+    if (state.failed) return
+    state.failed = true
+    console.warn(
+      'Atlas: falha ao carregar os tiles do relevo 3D; usando a imagem plana.',
+      event?.error?.message || event?.error || ''
+    )
+    const run = () => {
+      if (!state.lastLayers) return
+      syncAtlasLayers(map, state.lastLayers, state.lastOptions || {})
+      map.triggerRepaint?.()
+    }
+    if (typeof queueMicrotask === 'function') queueMicrotask(run)
+    else Promise.resolve().then(run)
+  })
+}
+
 // Reconcilia as camadas ativas com o mapa: adiciona/remove fontes e layers
-// raster, aplica opacidade e ordem. Pode ser chamado a cada mudança de estado.
+// raster, ativa o terreno do relevo 3D quando aplicável, aplica opacidade e
+// ordem. Pode ser chamado a cada mudança de estado.
 export function syncAtlasLayers(map, layers = [], { activeIds = null, opacities = null } = {}) {
   if (!map) return
   const activeSet = activeIds == null
@@ -191,20 +241,48 @@ export function syncAtlasLayers(map, layers = [], { activeIds = null, opacities 
     : (activeIds instanceof Set ? activeIds : new Set(activeIds))
   const opacityMap = toOpacityMap(opacities)
   const cache = imageCacheFor(map)
-  const desired = sortLayers((layers || []).filter(layer => layer?.id && activeSet.has(layer.id)))
-  const desiredIds = new Set(desired.map(layer => layer.id))
+  const layerList = layers || []
+  const desired = sortLayers(layerList.filter(layer => layer?.id && activeSet.has(layer.id)))
+  const state = reliefStateFor(map)
+  state.lastLayers = [...layerList]
+  state.lastOptions = { activeIds: new Set(activeSet), opacities: new Map(opacityMap) }
 
-  // Remove camadas desativadas/excluídas.
-  for (const id of currentLayerOrder(map)) {
-    if (desiredIds.has(id)) continue
+  // Só a camada 3D de maior ordem vira terreno; as demais (não deveria haver
+  // mais de uma ativa) entram como imagem plana de reserva.
+  const topRelief3D = [...desired].reverse().find(isRelief3DLayer) || null
+  const reliefTarget = topRelief3D && !state.failed && supportsReliefTerrain(map) ? topRelief3D : null
+
+  if (reliefTarget) {
+    ensureReliefErrorListener(map, state)
+    ensureAtlasReliefTerrain(map, {
+      opacity: resolveLayerOpacity(reliefTarget, opacityMap.get(reliefTarget.id)),
+      beforeId: beforeLightingId(map),
+    })
+  } else {
+    removeAtlasReliefTerrain(map)
+  }
+
+  const rasterDesired = desired.filter(layer => {
+    if (reliefTarget) return !isRelief3DLayer(layer)
+    if (isRelief3DLayer(layer)) return layer.id === topRelief3D?.id
+    return true
+  })
+  const desiredRasterIds = new Set(
+    rasterDesired.filter(layer => String(layer.image || '').trim()).map(layer => layer.id)
+  )
+
+  // Remove camadas raster desativadas/excluídas (inclusive a reserva plana de
+  // uma camada 3D que acabou de virar terreno).
+  for (const id of currentRasterLayerOrder(map)) {
+    if (desiredRasterIds.has(id)) continue
     const { sourceId, layerId } = idsForLayer(id)
     if (map.getLayer(layerId)) map.removeLayer(layerId)
     if (map.getSource(sourceId)) map.removeSource(sourceId)
     cache.delete(id)
   }
 
-  // Adiciona/atualiza as ativas.
-  for (const layer of desired) {
+  // Adiciona/atualiza as camadas raster ativas.
+  for (const layer of rasterDesired) {
     const { sourceId, layerId } = idsForLayer(layer.id)
     const image = String(layer.image || '').trim()
     if (!image) continue
@@ -243,16 +321,22 @@ export function syncAtlasLayers(map, layers = [], { activeIds = null, opacities 
     }
   }
 
-  // Reordena só quando necessário (menor `order` embaixo, maior em cima).
-  const current = currentLayerOrder(map)
-  const wanted = desired
-    .filter(layer => map.getLayer(idsForLayer(layer.id).layerId))
-    .map(layer => layer.id)
-  if (current.join('|') !== wanted.join('|')) {
-    for (const layer of desired) {
-      const { layerId } = idsForLayer(layer.id)
-      if (map.getLayer(layerId)) map.moveLayer(layerId, beforeLightingId(map))
+  // Reordena só quando necessário (menor `order` embaixo, maior em cima). O
+  // relevo 3D ocupa duas camadas na posição da camada 3D correspondente.
+  const wantedStack = []
+  for (const layer of desired) {
+    if (reliefTarget && layer.id === reliefTarget.id) {
+      for (const layerId of ATLAS_RELIEF_LAYER_IDS) {
+        if (map.getLayer(layerId)) wantedStack.push(layerId)
+      }
+    } else {
+      const layerId = idsForLayer(layer.id).layerId
+      if (desiredRasterIds.has(layer.id) && map.getLayer(layerId)) wantedStack.push(layerId)
     }
+  }
+  if (currentAtlasStack(map).join('|') !== wantedStack.join('|')) {
+    const beforeId = beforeLightingId(map)
+    for (const layerId of wantedStack) map.moveLayer(layerId, beforeId)
   }
 }
 

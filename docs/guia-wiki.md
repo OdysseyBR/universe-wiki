@@ -508,14 +508,25 @@ e editor administrativo.
   ficam abaixo dos pinos e não interceptam cliques.
 - **Camadas (`layers`):** imagens Mercator 2:1 exibidas sobre o globo (Relevo,
   Fronteiras, Rotas Marítimas e Placas Tectônicas; as três primeiras com transparência e
-  a das placas opaca, controlada pela opacidade). Campos: `name`,
-  `description`, `image`, `opacity` (0,05–1, padrão 0,7), `defaultVisible` e
-  `order` (menor embaixo). Várias podem ficar ativas ao mesmo tempo, cada uma
+  a das placas opaca, controlada pela opacidade) e o **Relevo 3D** no terreno nativo do
+  MapLibre. Campos: `name`, `description`, `image`, `opacity` (0,05–1, padrão 0,7),
+  `defaultVisible`, `order` (menor embaixo) e `renderMode` (`image`, padrão, ou
+  `relief3d`). Várias camadas de imagem podem ficar ativas ao mesmo tempo, cada uma
   com opacidade própria; **não têm regra de zoom**. O botão flutuante no canto
   inferior direito do globo abre o popover com switches e sliders; o estado é
   só da sessão (não vai para URL nem Firestore), partindo de `defaultVisible`.
   As imagens vêm do repositório (`/atlas/layers/<slug>.webp`), geradas por
   `scripts/prepare-atlas-layer.mjs` a partir da arte 2:1 com transparência.
+- **Relevo 3D (`renderMode: 'relief3d'`):** usa `raster-dem` + `setTerrain` (exagero 31×)
+  com a pirâmide DEM própria `/atlas/relief-dem/{z}/{x}/{y}.webp` gerada por
+  `scripts/prepare-atlas-relief.mjs` a partir de `docs/atlas/Filtros/Relevo.png`. A cor
+  vem de `color-relief` com as 10 faixas nítidas exatas (`#B1FF82` → `#FEF381` → `#FFD85F`
+  → `#FFB631` → `#FD8025` → `#D96C2C` → `#A65432` → `#734124` → `#42281A` → `#191A1A`),
+  o sombreamento de `hillshade` preso ao viewport e o oceano (0 m) fica transparente
+  deixando a textura base e as rotas aparecerem. `image` (relevo.webp) é a reserva plana
+  para prévia, falta de WebGL2 ou falha dos tiles DEM. O relevo 3D é mutuamente exclusivo
+  com o relevo plano de mesma imagem e com outras camadas 3D (ligar um desliga o outro; em
+  conflito de padrões, o 3D prevalece); `atlas-lighting` continua por cima do terreno.
 - **Iluminação e atmosfera (`src/lib/atlasLighting.js`):** o globo WebGL recebe
   luz presa à câmera (sol um pouco acima e à esquerda): o lado visível fica
   sempre de dia e a sombra suave acompanha o giro na borda direita/baixo-direita,
@@ -531,9 +542,10 @@ e editor administrativo.
   clique/arraste no globo para posicionar, formulário com validação
   (`shared/geo.js`/`shared/atlasLayers.js`), upload de imagem de pino para
   `universe-wiki/atlas` (JPG/PNG/WEBP até 2 MB) ou URL, vínculo com artigo,
-  slider de `minZoom` opcional (automático ou personalizado), prévia da camada
-  em edição no globo e botão **Prévia pública** para ver exatamente as regras
-  de zoom/anti-colisão da página pública. Também aceita `?pino=<id>`,
+  slider de `minZoom` opcional (automático ou personalizado), campo **Modo de
+  renderização** nas camadas (`image`/`relief3d`), prévia da camada em edição no
+  globo (inclusive o terreno 3D) e botão **Prévia pública** para ver exatamente as
+  regras de zoom/anti-colisão da página pública. Também aceita `?pino=<id>`,
   `?texto=<id>` e `?camada=<id>`.
 - **Textura:** arte master equiretangular em `docs/atlas/Mapa_para_a_Wiki
   V4.png` (versões anteriores ficam na pasta como referência);
@@ -543,10 +555,12 @@ e editor administrativo.
   estrelado.
 - **Módulos:** `shared/geo.js` (tipos, coordenadas, Mercator, validação, busca/
   filtros), `shared/atlasLod.js` (faixas, limiares, prioridades, anti-colisão),
-  `shared/atlasLayers.js` (camadas: validação, ordem, opacidade, busca),
-  `src/lib/atlas.js` (Firestore), `src/lib/atlasMap.js` (estilo do globo,
-  camadas raster e aplicação do LOD), `src/lib/atlasLighting.js` (iluminação
-  presa à câmera e halo de atmosfera), `src/components/atlas/LayersControl.jsx`,
+  `shared/atlasLayers.js` (camadas: validação, ordem, opacidade, exclusão mútua,
+  busca), `shared/atlasRelief.js` (rampa, alturas e Terrain-RGB do relevo 3D),
+  `src/lib/atlas.js` (Firestore), `src/lib/atlasMap.js` (estilo do globo, camadas
+  raster, relevo 3D e aplicação do LOD), `src/lib/atlasRelief.js` (terreno,
+  `color-relief` e `hillshade`), `src/lib/atlasLighting.js` (iluminação presa à
+  câmera e halo de atmosfera), `src/components/atlas/LayersControl.jsx`,
   `src/pages/Atlas.jsx`, `src/pages/ManageAtlas.jsx`.
 
 Detalhes completos (tabelas de tipos, prioridades, editor) em
@@ -1033,7 +1047,7 @@ celular. Compartilha com site, API e scripts os **módulos puros** de `shared/`:
 | `articlefile.js` | Formato JSON de artigo (importar/exportar) e sanitização |
 | `contentblocks.js` / `time.js` | Blocos de conteúdo e formatação de tempo compatíveis com o app |
 | `site.js` / `prerender.mjs` / `firestore.mjs` | Identidade do site, HTML de pré-render e acesso REST ao Firestore (servidor) |
-| `geo.js` / `atlasLod.js` / `atlasLayers.js` | Geografia do Atlas (Valenmor), regras de zoom/LOD/anti-colisão e camadas de imagem |
+| `geo.js` / `atlasLod.js` / `atlasLayers.js` / `atlasRelief.js` | Geografia do Atlas (Valenmor), regras de zoom/LOD/anti-colisão, camadas e relevo 3D (rampa, alturas e Terrain-RGB) |
 
 Detalhes do app em [`docs/app-mobile.md`](app-mobile.md) e
 `mobile/README.md`.
@@ -1055,6 +1069,7 @@ node scripts/test-geo.mjs             # geografia do Atlas
 node scripts/test-lod.mjs             # zoom/LOD e anti-colisão do Atlas
 node scripts/test-layers.mjs          # camadas do Atlas
 node scripts/test-lighting.mjs        # iluminação do globo do Atlas
+node scripts/test-relief.mjs          # relevo 3D do Atlas (rampa, DEM e tiles)
 node scripts/test-wikilink.mjs        # menções por código
 node scripts/test-api.mjs             # funções /api
 node scripts/test-route.mjs           # rotas
@@ -1063,7 +1078,7 @@ node scripts/test-route.mjs           # rotas
 Outros utilitários em `scripts/`: `prerender-home.mjs`, `crawler-view.mjs`,
 `preview-server.mjs`, `preview-atlas.mjs`, `generate-icons.mjs`,
 `prepare-atlas-texture.mjs`, `prepare-atlas-layer.mjs`,
-`make-atlas-template.ps1`, `make-atlas-stars.mjs`.
+`prepare-atlas-relief.mjs`, `make-atlas-template.ps1`, `make-atlas-stars.mjs`.
 
 ---
 

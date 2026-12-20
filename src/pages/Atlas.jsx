@@ -20,7 +20,8 @@ import {
 } from '../../shared/geo'
 import { ATLAS_FOCUS_ZOOM, getZoomBand, formatZoom, resolvePinMinZoom } from '../../shared/atlasLod'
 import {
-  getDefaultActiveLayerIds, normalizeLayerOpacity, resolveLayerOpacity, sortLayers,
+  getDefaultActiveLayerIds, normalizeActiveLayerIds,
+  normalizeLayerOpacity, resolveLayerOpacity, resolveLayerToggle, sortLayers,
 } from '../../shared/atlasLayers'
 
 const PANEL = 'border border-white/10 bg-[#08111b]/95 shadow-2xl backdrop-blur'
@@ -126,7 +127,9 @@ export default function Atlas() {
           for (const layer of list) {
             if (!known.has(layer.id) && layer.defaultVisible) next.add(layer.id)
           }
-          return next
+          // Conflitos entre padrões (plano × 3D de mesma imagem) são resolvidos
+          // com a mesma regra da carga inicial: o relevo 3D prevalece.
+          return normalizeActiveLayerIds(list, next)
         })
         setLayerOpacities(prev => {
           const next = new Map()
@@ -275,12 +278,7 @@ export default function Atlas() {
       next.set(id, normalizeLayerOpacity(layer.opacity))
       return next
     })
-    setActiveLayerIds(prev => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+    setActiveLayerIds(prev => resolveLayerToggle(layers, prev, id))
   }
 
   function changeLayerOpacity(id, percent) {

@@ -1,0 +1,4 @@
+Tiles do relevo 3D do Atlas (raster-dem, Terrain-RGB do Mapbox).
+Gerados por scripts/prepare-atlas-relief.mjs a partir de docs/atlas/Filtros/Relevo.png.
+Zooms 0–4, tiles Mercator de 512 px, WebP sem perda.
+Oceano = 0 m (transparente abaixo de 20 m); terra de 40 m a 1640 m.
