@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { getRecentArticles, getPublishedArticles, getAllCategories, CATEGORY_LABELS, CATEGORY_ICONS } from '../lib/db'
 import { CategoryIcon } from '../lib/categoryIcons'
-import { Plus, Clock, ChevronRight, Globe, ListTree, History, Map as MapIcon, BookOpen, Info, Shuffle } from 'lucide-react'
+import { Plus, Clock, ChevronRight, Globe, Globe2, ListTree, History, Map as MapIcon, BookOpen, Info, Shuffle, Sparkles } from 'lucide-react'
 import { getUniverseLabel, useUniverses } from '../lib/universes'
 import { formatDistanceToNow } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -42,8 +42,28 @@ export default function Home() {
   }), [allPublished])
 
   return (
-    <div className="p-6 max-w-4xl animate-fade-in">
+    <div className="p-6 pb-28 max-w-4xl animate-fade-in">
       <Seo path="/" />
+
+      {/* Atalhos flutuantes para o Atlas e a IA */}
+      <div className="fixed bottom-4 right-4 z-20 flex flex-col items-end gap-2 print:hidden sm:bottom-6 sm:right-6">
+        <Link
+          to="/ask"
+          className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/15 bg-wiki-teal-dark px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-black/20 transition-transform hover:-translate-y-0.5 hover:bg-wiki-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-wiki-gold sm:px-4 sm:py-2.5 sm:text-sm"
+          title="Perguntar à IA sobre a wiki"
+        >
+          <Sparkles size={15} className="flex-shrink-0" />
+          Perguntar à IA
+        </Link>
+        <Link
+          to="/atlas"
+          className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/15 bg-wiki-navy px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-black/20 transition-transform hover:-translate-y-0.5 hover:bg-wiki-navy-light focus:outline-none focus-visible:ring-2 focus-visible:ring-wiki-gold sm:px-4 sm:py-2.5 sm:text-sm"
+          title="Explorar o Atlas de Valenmor"
+        >
+          <Globe2 size={15} className="flex-shrink-0" />
+          Atlas de Valenmor
+        </Link>
+      </div>
 
       {/* Title */}
       <div className="border-b border-wiki-border pb-3 mb-5">

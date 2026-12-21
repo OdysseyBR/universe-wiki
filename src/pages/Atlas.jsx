@@ -27,8 +27,8 @@ import {
 const PANEL = 'border border-white/10 bg-[#08111b]/95 shadow-2xl backdrop-blur'
 // Inclinação do botão 3D (graus): logo abaixo do limite padrão do MapLibre (60°).
 const ATLAS_TILT_PITCH = 57
-// Em telas largas o painel fixo ocupa a esquerda; o globo é centralizado no
-// espaço restante à direita dele.
+// Em telas largas, com o painel aberto, o globo é centralizado no espaço
+// restante à direita dele.
 const PANEL_PADDING_LEFT = 352
 const WIDE_BREAKPOINT = 900
 const isSmallScreen = () => typeof window !== 'undefined' && window.innerWidth < 768
@@ -53,8 +53,9 @@ export default function Atlas() {
   }))
   const [query, setQuery] = useState('')
   const [activeTypes, setActiveTypes] = useState(() => new Set(PLACE_TYPE_IDS))
-  // No celular o painel começa recolhido para deixar o globo visível.
-  const [panelOpen, setPanelOpen] = useState(() => !isSmallScreen())
+  // O painel começa recolhido em qualquer tela para dar foco total ao globo;
+  // o visitante abre pelo botão de busca quando precisar.
+  const [panelOpen, setPanelOpen] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(true)
 
   const containerRef = useRef(null)
@@ -64,6 +65,7 @@ export default function Atlas() {
   const placesRef = useRef([])
   const handledUrlRef = useRef('')
   const widePaddingRef = useRef(null)
+  const panelOpenRef = useRef(false)
   const applyLodRef = useRef(() => {})
   const zoomDisplayRef = useRef({ zoom: 0, bandId: '' })
   const tiltedRef = useRef(false)
@@ -77,15 +79,19 @@ export default function Atlas() {
     const map = mapRef.current
     const el = containerRef.current
     if (!map || !el) return
-    const wide = el.clientWidth >= WIDE_BREAKPOINT
-    if (widePaddingRef.current === wide) return
-    widePaddingRef.current = wide
-    map.setPadding(
-      wide
-        ? { top: 0, right: 0, bottom: 0, left: PANEL_PADDING_LEFT }
-        : { top: 0, right: 0, bottom: 0, left: 0 }
-    )
+    const left = el.clientWidth >= WIDE_BREAKPOINT && panelOpenRef.current
+      ? PANEL_PADDING_LEFT
+      : 0
+    if (widePaddingRef.current === left) return
+    widePaddingRef.current = left
+    map.setPadding({ top: 0, right: 0, bottom: 0, left })
   }, [])
+
+  // Abrir/fechar o painel desloca o centro do globo no espaço livre.
+  useEffect(() => {
+    panelOpenRef.current = panelOpen
+    applyPadding()
+  }, [panelOpen, applyPadding])
 
   // ── Pinos do Firestore (tempo real) ──────────────────────────────────────
   useEffect(() => {
@@ -453,7 +459,7 @@ export default function Atlas() {
   }
 
   return (
-    <div className="relative h-[calc(100vh-3.5rem)] min-h-[480px] overflow-hidden bg-[#04070d] text-white">
+    <div className="relative h-full min-h-0 overflow-hidden bg-[#04070d] text-white">
       <Seo
         title="Atlas de Valenmor"
         description="Explore o planeta Valenmor: continentes, reinos, cidades, florestas, montanhas e ruínas em um globo interativo."
@@ -469,14 +475,34 @@ export default function Atlas() {
             activeIds={activeLayerIds}
             opacities={layerOpacities}
             selectedId={selectedId}
+            panelOpen={panelOpen}
             onSelect={selectPlace}
           />
         )
         : <div ref={containerRef} className="atlas-space atlas-map" />}
 
+      {/* Botão do painel de busca, filtros e resultados */}
+      {!panelOpen && (
+        <button
+          type="button"
+          onClick={() => setPanelOpen(true)}
+          className={`absolute left-3 top-3 z-20 flex items-center gap-2 rounded-lg px-3 py-2.5 text-xs font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white ${PANEL}`}
+          aria-label="Abrir busca e filtros de lugares"
+          title="Buscar lugar, filtrar tipos e ver a lista"
+          aria-expanded={false}
+          aria-controls="atlas-panel"
+        >
+          <Search size={14} className="text-wiki-gold" />
+          Buscar lugares
+        </button>
+      )}
+
       {/* Painel de busca, filtros e resultados */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-start p-3">
-        <aside className={`pointer-events-auto flex w-full max-w-[340px] flex-col overflow-hidden rounded-lg ${PANEL} max-h-[calc(100vh-4.5rem)]`}>
+      {panelOpen && (
+        <aside
+          id="atlas-panel"
+          className={`absolute left-3 top-16 z-30 flex max-h-[calc(100dvh-5.5rem)] w-[min(340px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-lg sm:top-3 sm:max-h-[calc(100dvh-1.5rem)] ${PANEL}`}
+        >
           <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2.5">
             <Globe2 size={17} className="flex-shrink-0 text-wiki-gold" />
             <div className="min-w-0 flex-1">
@@ -492,122 +518,121 @@ export default function Atlas() {
             )}
             <button
               type="button"
-              onClick={() => setPanelOpen(v => !v)}
-              className="rounded p-1 text-white/50 hover:bg-white/10 hover:text-white md:hidden"
-              aria-label={panelOpen ? 'Recolher painel' : 'Abrir painel'}
+              onClick={() => setPanelOpen(false)}
+              className="rounded p-1 text-white/50 hover:bg-white/10 hover:text-white"
+              aria-label="Recolher painel"
+              aria-expanded={true}
+              aria-controls="atlas-panel"
+              title="Recolher painel"
             >
-              {panelOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <X size={16} />
             </button>
           </div>
 
-          {panelOpen && (
-            <>
-              <div className="border-b border-white/10 p-2.5">
-                <div className="relative">
-                  <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-white/35" />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={e => setQuery(e.target.value)}
-                    placeholder="Buscar lugar, tag ou tipo..."
-                    className="w-full rounded border border-white/10 bg-white/5 py-1.5 pl-8 pr-8 text-xs text-white placeholder-white/35 outline-none transition-colors focus:border-wiki-teal/60 focus:bg-white/10"
-                  />
-                  {query && (
-                    <button type="button" onClick={() => setQuery('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-white/40 hover:bg-white/10 hover:text-white" aria-label="Limpar busca">
-                      <X size={12} />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="border-b border-white/10">
-                <button type="button" onClick={() => setFiltersOpen(v => !v)} className="flex w-full items-center gap-2 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-white/50 hover:bg-white/5">
-                  <Layers size={12} /> Filtros
-                  <span className="ml-auto text-white/35">{activeTypes.size}/{PLACE_TYPE_IDS.length}</span>
-                  {filtersOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          <div className="border-b border-white/10 p-2.5">
+            <div className="relative">
+              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-white/35" />
+              <input
+                type="text"
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+                placeholder="Buscar lugar, tag ou tipo..."
+                className="w-full rounded border border-white/10 bg-white/5 py-1.5 pl-8 pr-8 text-xs text-white placeholder-white/35 outline-none transition-colors focus:border-wiki-teal/60 focus:bg-white/10"
+              />
+              {query && (
+                <button type="button" onClick={() => setQuery('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-white/40 hover:bg-white/10 hover:text-white" aria-label="Limpar busca">
+                  <X size={12} />
                 </button>
-                {filtersOpen && (
-                  <div className="grid grid-cols-2 gap-1 px-2.5 pb-2.5">
-                    {PLACE_TYPES.map(type => {
-                      const active = activeTypes.has(type.id)
-                      return (
-                        <button
-                          key={type.id}
-                          type="button"
-                          onClick={() => toggleType(type.id)}
-                          className={`flex min-w-0 items-center gap-1 rounded border px-1.5 py-1 text-[10px] transition-colors ${active ? 'border-white/20 bg-white/10 text-white' : 'border-white/5 text-white/35 hover:bg-white/5 hover:text-white/60'}`}
-                          title={type.label}
-                        >
-                          <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ background: type.color, opacity: active ? 1 : 0.4 }} />
-                          <TypeIcon type={type.id} size={10} className="flex-shrink-0" />
-                          <span className="truncate">{type.short}</span>
-                          <span className="ml-auto flex-shrink-0 text-[9px] text-white/35">{counts[type.id]}</span>
-                        </button>
-                      )
-                    })}
-                    <button type="button" onClick={clearFilters} className="col-span-2 mt-0.5 rounded border border-dashed border-white/15 px-1.5 py-1 text-[10px] text-white/45 hover:bg-white/5 hover:text-white/70">
-                      Mostrar todos os tipos
+              )}
+            </div>
+          </div>
+
+          <div className="border-b border-white/10">
+            <button type="button" onClick={() => setFiltersOpen(v => !v)} className="flex w-full items-center gap-2 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-white/50 hover:bg-white/5">
+              <Layers size={12} /> Filtros
+              <span className="ml-auto text-white/35">{activeTypes.size}/{PLACE_TYPE_IDS.length}</span>
+              {filtersOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            </button>
+            {filtersOpen && (
+              <div className="grid grid-cols-2 gap-1 px-2.5 pb-2.5">
+                {PLACE_TYPES.map(type => {
+                  const active = activeTypes.has(type.id)
+                  return (
+                    <button
+                      key={type.id}
+                      type="button"
+                      onClick={() => toggleType(type.id)}
+                      className={`flex min-w-0 items-center gap-1 rounded border px-1.5 py-1 text-[10px] transition-colors ${active ? 'border-white/20 bg-white/10 text-white' : 'border-white/5 text-white/35 hover:bg-white/5 hover:text-white/60'}`}
+                      title={type.label}
+                    >
+                      <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ background: type.color, opacity: active ? 1 : 0.4 }} />
+                      <TypeIcon type={type.id} size={10} className="flex-shrink-0" />
+                      <span className="truncate">{type.short}</span>
+                      <span className="ml-auto flex-shrink-0 text-[9px] text-white/35">{counts[type.id]}</span>
                     </button>
-                  </div>
+                  )
+                })}
+                <button type="button" onClick={clearFilters} className="col-span-2 mt-0.5 rounded border border-dashed border-white/15 px-1.5 py-1 text-[10px] text-white/45 hover:bg-white/5 hover:text-white/70">
+                  Mostrar todos os tipos
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="flex items-center justify-between px-3 py-1.5 text-[10px] uppercase tracking-wider text-white/35">
+              <span>{visiblePlaces.length} {visiblePlaces.length === 1 ? 'lugar' : 'lugares'}</span>
+              {(query || activeTypes.size !== PLACE_TYPE_IDS.length) && (
+                <button type="button" onClick={clearFilters} className="text-wiki-teal hover:underline">Limpar</button>
+              )}
+            </div>
+
+            {!placesLoaded ? (
+              <div className="flex items-center gap-2 px-3 py-4 text-xs text-white/45">
+                <Loader2 size={13} className="animate-spin" /> Carregando...
+              </div>
+            ) : visiblePlaces.length === 0 ? (
+              <div className="px-3 pb-4">
+                <p className="text-xs italic text-white/45">
+                  {places.length === 0 ? 'Nenhum pino cadastrado ainda.' : 'Nenhum lugar encontrado com esses filtros.'}
+                </p>
+                {places.length === 0 && isAdmin && (
+                  <Link to="/manage-atlas" className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-wiki-gold hover:underline">
+                    Criar o primeiro pino <ArrowRight size={11} />
+                  </Link>
                 )}
               </div>
-
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                <div className="flex items-center justify-between px-3 py-1.5 text-[10px] uppercase tracking-wider text-white/35">
-                  <span>{visiblePlaces.length} {visiblePlaces.length === 1 ? 'lugar' : 'lugares'}</span>
-                  {(query || activeTypes.size !== PLACE_TYPE_IDS.length) && (
-                    <button type="button" onClick={clearFilters} className="text-wiki-teal hover:underline">Limpar</button>
-                  )}
-                </div>
-
-                {!placesLoaded ? (
-                  <div className="flex items-center gap-2 px-3 py-4 text-xs text-white/45">
-                    <Loader2 size={13} className="animate-spin" /> Carregando...
-                  </div>
-                ) : visiblePlaces.length === 0 ? (
-                  <div className="px-3 pb-4">
-                    <p className="text-xs italic text-white/45">
-                      {places.length === 0 ? 'Nenhum pino cadastrado ainda.' : 'Nenhum lugar encontrado com esses filtros.'}
-                    </p>
-                    {places.length === 0 && isAdmin && (
-                      <Link to="/manage-atlas" className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-wiki-gold hover:underline">
-                        Criar o primeiro pino <ArrowRight size={11} />
-                      </Link>
-                    )}
-                  </div>
-                ) : (
-                  <ul className="pb-2">
-                    {visiblePlaces.map(place => {
-                      const type = getPlaceType(place.type)
-                      const active = place.id === selectedId
-                      return (
-                        <li key={place.id}>
-                          <button
-                            type="button"
-                            onClick={() => selectPlace(place.id)}
-                            className={`flex w-full items-start gap-2 px-3 py-2 text-left transition-colors ${active ? 'bg-white/10' : 'hover:bg-white/5'}`}
-                          >
-                            <span className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded" style={{ background: `${type?.color || '#d8d8d8'}22`, color: type?.color || '#d8d8d8' }}>
-                              <TypeIcon type={place.type} size={12} />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-xs font-semibold text-white">{place.name}</span>
-                              <span className="block truncate text-[10px] text-white/40">
-                                {type?.label || 'Lugar'}{place.articleTitle ? ` · ${place.articleTitle}` : ''}
-                              </span>
-                            </span>
-                            <ChevronRight size={12} className="mt-1 flex-shrink-0 text-white/25" />
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-              </div>
-            </>
-          )}
+            ) : (
+              <ul className="pb-2">
+                {visiblePlaces.map(place => {
+                  const type = getPlaceType(place.type)
+                  const active = place.id === selectedId
+                  return (
+                    <li key={place.id}>
+                      <button
+                        type="button"
+                        onClick={() => selectPlace(place.id)}
+                        className={`flex w-full items-start gap-2 px-3 py-2 text-left transition-colors ${active ? 'bg-white/10' : 'hover:bg-white/5'}`}
+                      >
+                        <span className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded" style={{ background: `${type?.color || '#d8d8d8'}22`, color: type?.color || '#d8d8d8' }}>
+                          <TypeIcon type={place.type} size={12} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-semibold text-white">{place.name}</span>
+                          <span className="block truncate text-[10px] text-white/40">
+                            {type?.label || 'Lugar'}{place.articleTitle ? ` · ${place.articleTitle}` : ''}
+                          </span>
+                        </span>
+                        <ChevronRight size={12} className="mt-1 flex-shrink-0 text-white/25" />
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
         </aside>
-      </div>
+      )}
 
       {/* Card do lugar selecionado */}
       {selectedPlace && (
@@ -618,8 +643,8 @@ export default function Atlas() {
         />
       )}
 
-      {/* Controles do globo (camadas + zoom) */}
-      <div className="absolute bottom-4 right-3 z-20 flex flex-col items-end gap-2">
+      {/* Controles do globo (camadas + zoom) — no celular ficam ocultos com o painel aberto */}
+      <div className={`absolute bottom-4 right-3 z-10 flex-col items-end gap-2 ${panelOpen ? 'hidden sm:flex' : 'flex'}`}>
         {sortedLayers.length > 0 && (
           <LayersControl
             layers={sortedLayers}
@@ -663,7 +688,7 @@ export default function Atlas() {
         )}
       </div>
 
-      {!mapError && (
+      {!mapError && !panelOpen && (
         <div className={`pointer-events-none absolute bottom-3 left-3 right-20 z-10 rounded-full border border-white/10 bg-[#04070d]/60 px-3 py-1 text-center text-[10px] text-white/40 backdrop-blur md:left-1/2 md:right-auto md:-translate-x-1/2 md:whitespace-nowrap ${!selectedPlace && zoomInfo.band.id === 'world' ? '' : 'hidden md:block'}`}>
           {!selectedPlace && zoomInfo.band.id === 'world'
             ? 'Aproxime o globo para revelar lugares e textos'
@@ -679,7 +704,7 @@ export default function Atlas() {
 function PlaceCard({ place, isAdmin, onClose }) {
   const type = getPlaceType(place.type)
   return (
-    <div className={`pointer-events-auto absolute bottom-3 right-3 z-30 flex max-h-[calc(100vh-6rem)] w-[min(360px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-lg ${PANEL}`}>
+    <div className={`pointer-events-auto absolute bottom-3 right-3 z-20 flex max-h-[calc(100dvh-6rem)] w-[min(360px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-lg ${PANEL}`}>
       {place.image && (
         <img src={place.image} alt="" loading="lazy" className="h-32 w-full flex-shrink-0 object-cover" />
       )}
@@ -721,10 +746,10 @@ function PlaceCard({ place, isAdmin, onClose }) {
   )
 }
 
-function AtlasFallback({ places, labels, layers, activeIds, opacities, selectedId, onSelect }) {
+function AtlasFallback({ places, labels, layers, activeIds, opacities, selectedId, panelOpen, onSelect }) {
   const activeLayers = layers.filter(layer => activeIds.has(layer.id))
   return (
-    <div className="absolute inset-0 overflow-auto bg-[#04070d] p-3 lg:pl-[364px]">
+    <div className={`absolute inset-0 overflow-auto bg-[#04070d] p-3 ${panelOpen ? 'lg:pl-[364px]' : ''}`}>
       <div className="mx-auto max-w-4xl">
         <div className="relative overflow-hidden rounded-lg border border-white/10 bg-[#08111b]">
           <img src={ATLAS_PREVIEW_URL} alt="Mapa de Valenmor" className="block w-full select-none" draggable={false} />

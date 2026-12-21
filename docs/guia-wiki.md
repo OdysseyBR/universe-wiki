@@ -150,6 +150,14 @@ As rotas reais estão em `src/App.jsx`. Rotas administrativas usam
 O layout (`src/components/Layout.jsx`) é formado por **header**, **sidebar**,
 **conteúdo** e **rodapé**.
 
+### Modo foco (Atlas e IA)
+
+Nas rotas `/atlas` e `/ask` o layout entra em **modo foco**: header, sidebar e rodapé do
+site ficam recolhidos e a página ocupa a tela inteira. Um botão flutuante no canto
+superior direito (ícone de menu, “Mostrar cabeçalho e menu do site”) revela o header e a
+sidebar do site por cima do conteúdo, com fundo escurecido; clicar fora, no `X` ou
+pressionar `Esc` recolhe de novo. A paleta `Ctrl+K` continua disponível no modo foco.
+
 ### Header
 
 - Menu hambúrguer no celular (abre a sidebar sobreposta).
@@ -167,8 +175,9 @@ O componente `CommandPalette.jsx` abre de qualquer página com `Ctrl+K` /
 `Cmd+K`:
 
 - **Ações fixas** (filtradas pelo texto digitado): Página principal, Buscar no
-  wiki, Perguntar à IA, Artigo aleatório, Todas as páginas, Mudanças recentes,
-  Linha do tempo, Mapas, Glossário, Sobre a Wiki e Ferramentas especiais.
+  wiki, Perguntar à IA, Atlas de Valenmor, Artigo aleatório, Todas as páginas,
+  Mudanças recentes, Linha do tempo, Mapas, Glossário, Sobre a Wiki e Ferramentas
+  especiais.
 - **Artigos publicados**: com texto, até 20 resultados pelo mesmo ranking da
   busca (`searchWikiArticles`); sem texto, os 8 atualizados mais recentemente.
 - Navegação por `↑`/`↓`, abertura com `Enter` e fechamento com `Esc` (ou clique
@@ -176,9 +185,11 @@ O componente `CommandPalette.jsx` abre de qualquer página com `Ctrl+K` /
 
 ### Sidebar
 
-- **Navegação:** Página principal, Buscar, Perguntar à IA, Artigo aleatório.
-- **Explorar:** Todas as páginas, Mudanças recentes, Linha do tempo, Atlas de
-  Valenmor, Mapas, Glossário, Ferramentas especiais, Sobre a Wiki.
+- **Navegação:** Página principal, Buscar, Artigo aleatório.
+- **Explorar:** Todas as páginas, Mudanças recentes, Linha do tempo, Mapas,
+  Glossário, Ferramentas especiais, Sobre a Wiki.
+  (O Atlas e a IA ficam nos botões flutuantes da home, na paleta `Ctrl+K` e nos
+  atalhos dos artigos/busca.)
 - **Categorias:** lista em tempo real (`subscribeToCategorias`) com ícone e
   rótulo; para categorias customizadas o admin vê uma engrenagem (link sem
   rota — ver seção 2).
@@ -199,6 +210,9 @@ O componente `CommandPalette.jsx` abre de qualquer página com `Ctrl+K` /
 - Caixa de introdução da wiki.
 - **Exploração rápida** (6 links): Todas as páginas, Linha do tempo, Mapas,
   Glossário, Artigo aleatório, Sobre a Wiki.
+- **Atalhos flutuantes** no canto inferior direito (fixos, também no celular):
+  **Perguntar à IA** (`/ask`) e **Atlas de Valenmor** (`/atlas`), em formato de
+  pílula com ícone e rótulo.
 - **Atualizados recentemente:** até 10 artigos publicados mais recentes (com
   categoria, universo, resumo e data relativa).
 - Coluna lateral com todas as categorias e caixa **Admin** com “Novo artigo”
@@ -429,9 +443,13 @@ Detalhes em [`docs/busca.md`](busca.md).
 Responde perguntas dos leitores usando **somente artigos publicados** da wiki,
 com resposta em streaming, fontes clicáveis e citações `[[código]]`.
 
-- **Página:** `/ask` (link na sidebar, paleta `Ctrl+K` e botão em cada
-  artigo). `?q=pergunta` faz uma pergunta uma vez e limpa a URL;
+- **Página:** `/ask` (botão flutuante na home, paleta `Ctrl+K`, botão em cada
+  artigo e na busca). `?q=pergunta` faz uma pergunta uma vez e limpa a URL;
   `?article=codigo|id` abre no contexto de um artigo (“Artigo em foco”).
+- **Layout em modo foco:** ocupa a tela inteira, sem breadcrumb nem header/sidebar do
+  site (revelados pelo botão flutuante de menu no canto superior direito). A conversa
+  rola numa coluna central e o campo de pergunta fica fixo na base; o estado inicial
+  traz só uma apresentação curta e as sugestões de perguntas.
 - **Histórico local:** conversa salva em `localStorage` na chave
   `vaha_ask_chat_v1` (até 30 mensagens). As últimas 4 mensagens (até 2000
   caracteres cada, 4000 no total) podem ir como histórico para o servidor.
@@ -539,11 +557,14 @@ e editor administrativo.
   além de um halo de atmosfera sutil, via camada custom `atlas-lighting` sobre a
   textura e as camadas raster. Pinos, textos e controles HTML não são afetados;
   a atmosfera nativa do MapLibre fica desligada e o fallback sem WebGL não muda.
-- **Página pública:** `/atlas` aceita `?lugar=<id>` para abrir um pino direto.
-  Busca, filtros e lista **não dependem do zoom** (mostram todos os pinos);
-  clicar num resultado voa até o pino e mantém o selecionado visível. Sem
-  WebGL, há fallback com imagem estática `valenmor-preview.webp`, camadas
-  ativas empilhadas por cima e pinos em Mercator.
+- **Página pública:** `/atlas` aceita `?lugar=<id>` para abrir um pino direto e roda em
+  **modo foco** (tela cheia; header/sidebar do site recolhidos e revelados pelo botão
+  flutuante no canto superior direito). O painel de busca, filtros e lista começa
+  **recolhido** e só abre pelo botão **Buscar lugares** no canto superior esquerdo; ao
+  abrir em telas largas, o globo é recentralizado no espaço restante. Busca, filtros e
+  lista **não dependem do zoom** (mostram todos os pinos); clicar num resultado voa até o
+  pino e mantém o selecionado visível. Sem WebGL, há fallback com imagem estática
+  `valenmor-preview.webp`, camadas ativas empilhadas por cima e pinos em Mercator.
 - **Editor (`/manage-atlas`, admin):** abas Pinos, Textos e Camadas,
   clique/arraste no globo para posicionar, formulário com validação
   (`shared/geo.js`/`shared/atlasLayers.js`), upload de imagem de pino para

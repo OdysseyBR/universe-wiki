@@ -3,7 +3,9 @@
 O assistente responde perguntas dos leitores usando **somente artigos publicados** da
 Vaha Wiki, com resposta em streaming, fontes clicáveis e citação no formato `[[código]]`.
 
-- Página: `/ask` (menu lateral → **Perguntar à IA**, paleta `Ctrl+K`, botão em cada artigo).
+- Página: `/ask` (botão flutuante **Perguntar à IA** na home, paleta `Ctrl+K`, botão em cada
+  artigo e na busca). Abre em modo foco (tela cheia, sem cabeçalho, sidebar nem rodapé do
+  site; o botão flutuante no canto superior direito revela o cabeçalho e a sidebar).
 - Endpoint: `POST /api/ask` (função Vercel, Node.js).
 - Atalhos: `/ask?q=pergunta` pergunta uma vez e limpa a URL; `/ask?article=codigo` abre no
   contexto de um artigo (“Artigo em foco”).

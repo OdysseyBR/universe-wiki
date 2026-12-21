@@ -229,212 +229,220 @@ export default function AskPage() {
   const lastErrorRetryable = Boolean(error) && messages.length > 0 && messages[messages.length - 1].role === 'user'
 
   return (
-    <div className="animate-fade-in">
+    <div className="flex h-full min-h-0 animate-fade-in flex-col">
       <Seo
         title="Perguntar à IA"
         description="Assistente da Vaha Wiki: pergunte sobre reinos, personagens, eventos e receba respostas baseadas nos artigos publicados, com fontes."
         path="/ask"
       />
-      <div className="border-b border-wiki-border bg-wiki-bg-sidebar px-5 py-2 flex items-center gap-1 text-xs text-wiki-text-muted print:hidden">
-        <button type="button" onClick={() => navigate('/')} className="wiki-link">Início</button>
-        <span>/</span>
-        <span className="text-wiki-charcoal font-medium">Perguntar à IA</span>
-      </div>
 
-      <div className="p-5 max-w-3xl">
-        {/* Cabeçalho */}
-        <div className="flex items-start justify-between gap-3 flex-wrap pb-2 border-b border-wiki-border mb-4">
-          <div>
-            <h1 className="text-2xl font-bold text-wiki-charcoal font-sans flex items-center gap-2">
-              <Sparkles size={22} className="text-wiki-teal" /> Perguntar à Vaha
-            </h1>
-            <p className="text-xs text-wiki-text-muted mt-1">
-              Respostas completas, baseadas nos artigos publicados da wiki — com as fontes citadas e clicáveis.
-            </p>
-          </div>
-          {messages.length > 0 && (
-            <button type="button" onClick={clearChat} className="btn-wiki text-xs">
-              <Trash2 size={12} /> Limpar conversa
-            </button>
-          )}
+      {/* Cabeçalho compacto da conversa */}
+      <header className="flex flex-shrink-0 items-center gap-3 border-b border-wiki-border bg-wiki-surface px-4 py-2.5 pr-16 sm:pl-5">
+        <div className="min-w-0 flex-1">
+          <h1 className="flex items-center gap-2 font-sans text-base font-bold text-wiki-charcoal sm:text-lg">
+            <Sparkles size={18} className="flex-shrink-0 text-wiki-teal" /> Perguntar à Vaha
+          </h1>
+          <p className="mt-0.5 truncate text-[11px] text-wiki-text-muted sm:text-xs">
+            Respostas baseadas nos artigos publicados, com as fontes citadas.
+          </p>
         </div>
+        {messages.length > 0 && (
+          <button
+            type="button"
+            onClick={clearChat}
+            className="btn-wiki flex-shrink-0 text-xs"
+            title="Limpar conversa"
+            aria-label="Limpar conversa"
+          >
+            <Trash2 size={12} /> <span className="hidden sm:inline">Limpar conversa</span>
+          </button>
+        )}
+      </header>
 
-        {/* Artigo em foco */}
-        {articleCode && (
-          <div className="mb-4 flex items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 border border-wiki-teal/40 bg-wiki-teal/10 text-wiki-teal rounded-full pl-2.5 pr-1.5 py-1">
-              <BookOpen size={12} />
-              Perguntando no contexto de: <strong className="text-wiki-charcoal">{contextArticle?.title || articleCode}</strong>
-              <button type="button" onClick={removeContext} className="ml-1 hover:text-wiki-red p-0.5" title="Remover contexto do artigo" aria-label="Remover contexto">
+      {/* Artigo em foco */}
+      {articleCode && (
+        <div className="flex-shrink-0 border-b border-wiki-border bg-wiki-teal/[0.04] px-4 py-2 sm:px-5">
+          <div className="mx-auto flex max-w-3xl">
+            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-wiki-teal/40 bg-wiki-teal/10 py-1 pl-2.5 pr-1.5 text-xs text-wiki-teal">
+              <BookOpen size={12} className="flex-shrink-0" />
+              <span className="truncate">
+                Perguntando no contexto de: <strong className="text-wiki-charcoal">{contextArticle?.title || articleCode}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={removeContext}
+                className="ml-1 flex-shrink-0 rounded p-0.5 hover:text-wiki-red"
+                title="Remover contexto do artigo"
+                aria-label="Remover contexto"
+              >
                 <X size={12} />
               </button>
             </span>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Estado inicial */}
-        {messages.length === 0 && (
-          <div className="mb-5">
-            <div className="border border-wiki-border bg-wiki-bg-infobox rounded p-4 mb-4">
-              <p className="text-sm text-wiki-text mb-2">
-                Olá! Eu consulto os artigos publicados da Vaha Wiki e monto uma resposta completa:
-                resposta direta, contexto, informações relacionadas, fontes e próximos passos.
-                Se a wiki não tiver a informação, eu digo — sem inventar.
-              </p>
-              <ul className="text-xs text-wiki-text-muted space-y-1 list-disc ml-5">
-                <li>Exemplo: “Que dia o Reino X foi fundado?”</li>
-                <li>Funciona melhor com nomes, lugares, anos e termos que existem na wiki.</li>
-                <li>Rascunhos nunca entram no contexto.</li>
-              </ul>
-            </div>
-            {suggestions.length > 0 && (
-              <div>
-                <p className="text-xs font-bold text-wiki-text-muted uppercase tracking-wider mb-2">Experimente perguntar</p>
-                <div className="grid sm:grid-cols-2 gap-2">
-                  {suggestions.map(s => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => sendQuestion(s)}
-                      className="text-left text-sm border border-wiki-border bg-wiki-surface hover:border-wiki-teal hover:bg-wiki-bg-infobox rounded px-3 py-2 text-wiki-link transition-colors flex items-center gap-2"
-                    >
-                      <Sparkles size={13} className="text-wiki-teal flex-shrink-0" /> {s}
-                    </button>
-                  ))}
-                </div>
+      {/* Conversa (rola por dentro; o campo de pergunta fica fixo embaixo) */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-5 sm:px-6">
+          {messages.length === 0 ? (
+            <div className="mx-auto my-auto max-w-xl py-4 text-center">
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-wiki-teal/30 bg-wiki-teal/10">
+                <Sparkles size={20} className="text-wiki-teal" />
               </div>
-            )}
-          </div>
-        )}
-
-        {/* Mensagens */}
-        {messages.length > 0 && (
-          <div className="space-y-5 mb-5">
-            {messages.map((m, i) => {
-              if (m.role === 'user') {
+              <h2 className="font-sans text-lg font-bold text-wiki-charcoal">O que você quer descobrir?</h2>
+              <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-wiki-text-muted">
+                Pergunte sobre reinos, personagens, eventos ou qualquer assunto da wiki.
+                Eu respondo só com base nos artigos publicados — sem inventar.
+              </p>
+              {suggestions.length > 0 && (
+                <div className="mt-5 text-left">
+                  <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-wiki-text-muted">Experimente perguntar</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {suggestions.map(s => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => sendQuestion(s)}
+                        className="flex items-center gap-2 rounded-lg border border-wiki-border bg-wiki-surface px-3 py-2 text-left text-sm text-wiki-link transition-colors hover:border-wiki-teal hover:bg-wiki-bg-infobox"
+                      >
+                        <Sparkles size={13} className="flex-shrink-0 text-wiki-teal" /> {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {messages.map((m, i) => {
+                if (m.role === 'user') {
+                  return (
+                    <div key={i} className="flex justify-end">
+                      <div className="max-w-[90%] whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-wiki-navy px-3.5 py-2 text-sm text-white">
+                        {m.content}
+                      </div>
+                    </div>
+                  )
+                }
+                const isStreaming = sending && i === messages.length - 1
                 return (
-                  <div key={i} className="flex justify-end">
-                    <div className="bg-wiki-navy text-white text-sm rounded-lg rounded-br-sm px-3.5 py-2 max-w-[90%] whitespace-pre-wrap break-words">
-                      {m.content}
+                  <div key={i} className="flex items-start gap-2.5">
+                    <div className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border border-wiki-teal/40 bg-wiki-teal/15">
+                      <Sparkles size={14} className="text-wiki-teal" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="rounded-lg rounded-tl-sm border border-wiki-border bg-wiki-surface px-4 py-3">
+                        {m.content ? (
+                          <div
+                            className="wiki-content ask-answer text-sm"
+                            onClick={handleContentClick}
+                            dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(m.content, published) }}
+                          />
+                        ) : isStreaming ? (
+                          <div className="flex items-center gap-2 py-1 text-xs text-wiki-text-muted">
+                            <Loader size={13} className="animate-spin" /> Consultando os artigos da wiki...
+                          </div>
+                        ) : null}
+                        {isStreaming && m.content && (
+                          <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-wiki-teal align-text-bottom" />
+                        )}
+                      </div>
+
+                      {/* Fontes consultadas */}
+                      {!isStreaming && m.content && Array.isArray(m.sources) && m.sources.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-wiki-text-muted">
+                          <BookOpen size={11} /> Fontes:
+                          {m.sources.map(s => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => navigate(`/article/${s.id}`)}
+                              className="rounded border border-wiki-border bg-wiki-bg-sidebar px-1.5 py-0.5 transition-colors hover:border-wiki-teal hover:text-wiki-teal"
+                              title={s.code ? `[[${s.code}]]` : s.title}
+                            >
+                              {s.title}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {!isStreaming && m.content && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => copyMessage(m, i)}
+                            className="inline-flex items-center gap-1 text-[11px] text-wiki-text-muted transition-colors hover:text-wiki-teal"
+                          >
+                            {copiedIndex === i ? <Check size={11} /> : <Copy size={11} />}
+                            {copiedIndex === i ? 'Copiado!' : 'Copiar resposta'}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )
-              }
-              const isStreaming = sending && i === messages.length - 1
-              return (
-                <div key={i} className="flex items-start gap-2.5">
-                  <div className="w-7 h-7 rounded-full bg-wiki-teal/15 border border-wiki-teal/40 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <Sparkles size={14} className="text-wiki-teal" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="border border-wiki-border bg-wiki-surface rounded-lg rounded-tl-sm px-4 py-3">
-                      {m.content ? (
-                        <div
-                          className="wiki-content ask-answer text-sm"
-                          onClick={handleContentClick}
-                          dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(m.content, published) }}
-                        />
-                      ) : isStreaming ? (
-                        <div className="flex items-center gap-2 text-xs text-wiki-text-muted py-1">
-                          <Loader size={13} className="animate-spin" /> Consultando os artigos da wiki...
-                        </div>
-                      ) : null}
-                      {isStreaming && m.content && (
-                        <span className="inline-block w-1.5 h-4 bg-wiki-teal animate-pulse align-text-bottom ml-0.5" />
-                      )}
-                    </div>
+              })}
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
+      </div>
 
-                    {/* Fontes consultadas */}
-                    {!isStreaming && m.content && Array.isArray(m.sources) && m.sources.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 mt-2 text-[11px] text-wiki-text-muted">
-                        <BookOpen size={11} /> Fontes:
-                        {m.sources.map(s => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => navigate(`/article/${s.id}`)}
-                            className="border border-wiki-border bg-wiki-bg-sidebar hover:border-wiki-teal hover:text-wiki-teal rounded px-1.5 py-0.5 transition-colors"
-                            title={s.code ? `[[${s.code}]]` : s.title}
-                          >
-                            {s.title}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+      {/* Campo de pergunta fixo na base */}
+      <div className="flex-shrink-0 border-t border-wiki-border bg-wiki-surface px-4 py-3 sm:px-6">
+        <div className="mx-auto w-full max-w-3xl">
+          {/* Erro */}
+          {error && (
+            <div className="mb-3 flex items-start gap-2 rounded border border-wiki-red/30 bg-wiki-red/10 px-3 py-2.5 text-xs text-wiki-red">
+              <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
+              <div className="flex-1">
+                <p>{error}</p>
+                {lastErrorRetryable && (
+                  <button type="button" onClick={retry} className="mt-1.5 inline-flex items-center gap-1 font-semibold hover:underline">
+                    <RotateCcw size={11} /> Tentar novamente
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
-                    {!isStreaming && m.content && (
-                      <div className="flex items-center gap-2 mt-2">
-                        <button
-                          type="button"
-                          onClick={() => copyMessage(m, i)}
-                          className="inline-flex items-center gap-1 text-[11px] text-wiki-text-muted hover:text-wiki-teal transition-colors"
-                        >
-                          {copiedIndex === i ? <Check size={11} /> : <Copy size={11} />}
-                          {copiedIndex === i ? 'Copiado!' : 'Copiar resposta'}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        <div ref={endRef} />
-
-        {/* Erro */}
-        {error && (
-          <div className="flex items-start gap-2 text-xs text-wiki-red bg-wiki-red/10 border border-wiki-red/30 rounded px-3 py-2.5 mb-3">
-            <AlertTriangle size={14} className="flex-shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p>{error}</p>
-              {lastErrorRetryable && (
-                <button type="button" onClick={retry} className="mt-1.5 inline-flex items-center gap-1 font-semibold hover:underline">
-                  <RotateCcw size={11} /> Tentar novamente
+          <form
+            onSubmit={e => { e.preventDefault(); sendQuestion(input) }}
+            className="rounded-lg border border-wiki-border bg-wiki-surface shadow-sm transition-colors focus-within:border-wiki-navy"
+          >
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              rows={2}
+              maxLength={600}
+              disabled={sending}
+              placeholder={articleCode ? 'Pergunte sobre este artigo ou sobre a wiki...' : 'Pergunte algo sobre a wiki... ex: “Que dia o Reino X foi fundado?”'}
+              className="w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-sm text-wiki-text placeholder-wiki-silver outline-none disabled:opacity-70"
+            />
+            <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
+              <span className="text-[11px] text-wiki-text-muted">
+                {input.length > 500 ? `${input.length}/600 · ` : ''}Enter envia · Shift+Enter quebra linha
+              </span>
+              {sending ? (
+                <button type="button" onClick={stop} className="btn-wiki py-1.5 text-xs">
+                  <Square size={12} /> Parar
+                </button>
+              ) : (
+                <button type="submit" disabled={!input.trim()} className="btn-primary py-1.5 text-xs disabled:opacity-50">
+                  <Send size={13} /> Perguntar
                 </button>
               )}
             </div>
-          </div>
-        )}
+          </form>
 
-        {/* Caixa de pergunta */}
-        <form
-          onSubmit={e => { e.preventDefault(); sendQuestion(input) }}
-          className="border border-wiki-border bg-wiki-surface rounded-lg shadow-sm focus-within:border-wiki-navy transition-colors"
-        >
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            rows={2}
-            maxLength={600}
-            disabled={sending}
-            placeholder={articleCode ? 'Pergunte sobre este artigo ou sobre a wiki...' : 'Pergunte algo sobre a wiki... ex: “Que dia o Reino X foi fundado?”'}
-            className="w-full bg-transparent px-3.5 pt-3 pb-1 text-sm text-wiki-text placeholder-wiki-silver outline-none resize-none disabled:opacity-70"
-          />
-          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-            <span className="text-[11px] text-wiki-text-muted">
-              {input.length > 500 ? `${input.length}/600 · ` : ''}Enter envia · Shift+Enter quebra linha
-            </span>
-            {sending ? (
-              <button type="button" onClick={stop} className="btn-wiki text-xs py-1.5">
-                <Square size={12} /> Parar
-              </button>
-            ) : (
-              <button type="submit" disabled={!input.trim()} className="btn-primary text-xs py-1.5 disabled:opacity-50">
-                <Send size={13} /> Perguntar
-              </button>
-            )}
-          </div>
-        </form>
-
-        <p className="text-[11px] text-wiki-text-muted mt-2 leading-relaxed">
-          A IA responde apenas com base nos artigos publicados da Vaha Wiki e cita as fontes.
-          Ainda assim, pode conter imprecisões — confira os artigos citados. Encontrou algo errado em um artigo?{' '}
-          <button type="button" onClick={() => navigate('/search')} className="wiki-link">Use a busca</button> ou relate o erro na própria página.
-        </p>
+          <p className="mt-1.5 text-[11px] leading-relaxed text-wiki-text-muted">
+            A IA responde apenas com base nos artigos publicados da Vaha Wiki e cita as fontes.
+            Ainda assim, pode conter imprecisões — confira os artigos citados.
+          </p>
+        </div>
       </div>
     </div>
   )

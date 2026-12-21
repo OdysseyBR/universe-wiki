@@ -9,6 +9,7 @@ const ACTIONS = [
   { label: 'Página principal', to: '/' },
   { label: 'Buscar no wiki', to: '/search' },
   { label: 'Perguntar à IA', to: '/ask' },
+  { label: 'Atlas de Valenmor', to: '/atlas' },
   { label: 'Artigo aleatório', to: '/special/random' },
   { label: 'Todas as páginas', to: '/special/all' },
   { label: 'Mudanças recentes', to: '/special/recent' },

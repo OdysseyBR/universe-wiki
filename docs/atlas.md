@@ -267,10 +267,14 @@ escolher um pino é **3,2**. As faixas exibidas no indicador são:
   se não colidir com um já aceito (pinos com margem de 4 px entre si; textos com 6 px,
   competindo só entre textos). Itens escondidos ganham a classe `.is-lod-hidden`
   (fade suave com `visibility: hidden`, sem clique).
-- **Página pública**: busca, filtros e lista **não dependem do zoom** — continuam
-  mostrando todos os pinos. Clicar num resultado (ou abrir `?lugar=<id>`) voa para o
-  pino com zoom `max(3,2, minZoom + 0,5)` e o pino selecionado fica sempre visível. O
-  bloco de controles mostra o zoom atual (ex.: `2,8×`) e a faixa (`Região`).
+- **Página pública**: roda em **modo foco**, em tela cheia, com header e sidebar do site
+  recolhidos e revelados pelo botão flutuante no canto superior direito. O painel de
+  busca, filtros e lista **começa recolhido** e só abre pelo botão **Buscar lugares** no
+  canto superior esquerdo (o `X` do cabeçalho o recolhe). Busca, filtros e lista **não
+  dependem do zoom** — continuam mostrando todos os pinos. Clicar num resultado (ou abrir
+  `?lugar=<id>`) voa para o pino com zoom `max(3,2, minZoom + 0,5)` e o pino selecionado
+  fica sempre visível. O bloco de controles mostra o zoom atual (ex.: `2,8×`) e a faixa
+  (`Região`).
 - **Sem WebGL**: o fallback estático ignora o LOD e mostra todos os pinos e textos.
 
 ## Textura do planeta
@@ -339,9 +343,10 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
   camada controla tanto o `color-relief-opacity` quanto o alfa do `hillshade`. Ao desligar
   (ou em falha), o terreno é removido antes das fontes e as camadas `atlas-relief-*` saem
   do mapa.
-- Em telas largas o globo é centralizado no espaço à direita do painel
-  (`map.setPadding({ left: 352 })`); no celular o painel começa recolhido e recolhe ao
-  escolher um pino.
+- O painel de busca/filtros/lista começa recolhido em qualquer tela. Em telas largas, ao
+  abri-lo o globo é centralizado no espaço à direita (`map.setPadding({ left: 352 })`) e
+  volta ao centro ao recolher; no celular o painel também recolhe ao escolher um pino e,
+  enquanto está aberto, os controles do globo e a dica inferior ficam ocultos.
 - Clique no vazio ou `Esc` fecha o card (se o popover das camadas estiver aberto, o
   primeiro `Esc` fecha só o popover). Os controles de zoom, o botão **3D** (só com o
   relevo 3D ativo) e “voltar à visão inicial” ficam no canto inferior direito, com o
