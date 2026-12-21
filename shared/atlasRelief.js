@@ -10,66 +10,121 @@ export const ATLAS_RELIEF_PALETTE = Object.freeze([
   '#D96C2C', '#A65432', '#734124', '#42281A', '#191A1A',
 ])
 
-// Elevação nominal (em metros) de cada faixa no DEM. A primeira faixa fica
-// quase no nível do globo; o topo chega a ~1.640 m. O oceano é codificado
-// como 0 m e fica transparente na rampa.
+// Elevação nominal (em metros) de cada faixa: referência dos limiares e teto
+// do relevo. O perfil contínuo do gerador ocupa os intervalos entre limiares;
+// o topo da última faixa chega a ~1.640 m nominais.
 export const ATLAS_RELIEF_BAND_ELEVATIONS = Object.freeze([
   40, 130, 240, 370, 520, 690, 880, 1100, 1350, 1640,
 ])
 
-// Abaixo deste valor (metros) a rampa é totalmente transparente: separa o
-// oceano (0 m) da terra mais baixa (a partir de 40 m, após a suavização).
-export const ATLAS_RELIEF_OCEAN_CUTOFF = 20
+// Abaixo deste valor nominal (metros) a rampa é totalmente transparente e o
+// relevo fica no nível do mar (0 m). A primeira faixa começa logo acima, com
+// uma rampa suave a partir da costa (sem degrau alto no litoral).
+export const ATLAS_RELIEF_OCEAN_CUTOFF = 0.4
 
-// Limiares de elevação entre as faixas: média entre as elevações nominais
-// vizinhas. Servem tanto para a rampa quanto para conferir a classificação.
+// Folga (metros nominais) entre o perfil contínuo e os limiares das faixas:
+// garante que nenhum pixel cruze a fronteira da sua faixa depois de arredondar
+// a codificação Terrain-RGB (passo de 0,1 m).
+export const ATLAS_RELIEF_BAND_MARGIN = 0.25
+
+// Limiares nominais de elevação entre as faixas: média entre as elevações
+// nominais vizinhas. Servem para a rampa, para o gerador e para conferir a
+// classificação.
 export const ATLAS_RELIEF_BAND_THRESHOLDS = Object.freeze(
   ATLAS_RELIEF_BAND_ELEVATIONS.slice(0, -1).map(
     (value, index) => (value + ATLAS_RELIEF_BAND_ELEVATIONS[index + 1]) / 2
   )
 )
 
-// Exagero do terreno no MapLibre: 1.640 m × 31 ≈ 50,8 km de pico, cerca de
-// 0,8% do raio terrestre — marcado sem deformar o globo.
-export const ATLAS_RELIEF_EXAGGERATION = 31
+// Escala das alturas gravadas nos tiles DEM. O terreno é multiplicado por ela
+// e o exagero do `setTerrain` é dividido por ela (o relevo visual final não
+// muda), mas o `hillshade` nativo lê as alturas cruas do DEM: sem essa escala,
+// o sombreamento ficaria fraco numa escala continental. A calibração contra
+// o método `standard` do MapLibre indicou ~32× para volume natural (o
+// heightmap contínuo tem gradientes finos de 1 px, metade da prévia em grade).
+export const ATLAS_RELIEF_HEIGHT_SCALE = 32
+
+export function reliefDemElevation(nominal) {
+  return Number(nominal) * ATLAS_RELIEF_HEIGHT_SCALE
+}
+
+export function reliefNominalElevation(dem) {
+  return Number(dem) / ATLAS_RELIEF_HEIGHT_SCALE
+}
+
+// Exagero visual (em relação às alturas nominais) por faixa de zoom, aplicado
+// só quando o zoom cruza uma fronteira. Globo (≤2) usa 40×; zoom local (4–7)
+// usa 140–160×. No MapLibre o valor é dividido por ATLAS_RELIEF_HEIGHT_SCALE.
+export const ATLAS_RELIEF_EXAGGERATION_STEPS = Object.freeze([
+  Object.freeze({ maxZoom: 2, exaggeration: 40 }),
+  Object.freeze({ maxZoom: 3, exaggeration: 75 }),
+  Object.freeze({ maxZoom: 3.75, exaggeration: 115 }),
+  Object.freeze({ maxZoom: 5.25, exaggeration: 140 }),
+  Object.freeze({ maxZoom: 6.25, exaggeration: 150 }),
+  Object.freeze({ maxZoom: Infinity, exaggeration: 160 }),
+])
+
+export function reliefExaggerationForZoom(zoom) {
+  const value = Number(zoom)
+  if (!Number.isFinite(value)) return ATLAS_RELIEF_EXAGGERATION_STEPS[0].exaggeration
+  for (const step of ATLAS_RELIEF_EXAGGERATION_STEPS) {
+    if (value <= step.maxZoom) return step.exaggeration
+  }
+  return ATLAS_RELIEF_EXAGGERATION_STEPS[ATLAS_RELIEF_EXAGGERATION_STEPS.length - 1].exaggeration
+}
+
+export function reliefTerrainExaggerationForZoom(zoom) {
+  return reliefExaggerationForZoom(zoom) / ATLAS_RELIEF_HEIGHT_SCALE
+}
 
 export const ATLAS_RELIEF_DEM_TILE_SIZE = 512
 export const ATLAS_RELIEF_DEM_MIN_ZOOM = 0
 export const ATLAS_RELIEF_DEM_MAX_ZOOM = 4
 export const ATLAS_RELIEF_DEM_URL = '/atlas/relief-dem/{z}/{x}/{y}.webp'
 
-// Ajustes do sombreamento (hillshade). Os alfas são multiplicados pela
-// opacidade da camada para o relevo não ficar "fantasma" em opacidades baixas.
+// Ajustes do sombreamento (hillshade) para o heightmap contínuo. O método
+// padrão do MapLibre (standard) molda a inclinação pela curva de `exaggeration`
+// sem multiplicar a derivada; com as alturas já ampliadas por
+// ATLAS_RELIEF_HEIGHT_SCALE, 1 dá sombreamento marcado e natural. Os alfas
+// são multiplicados pela opacidade da camada.
 export const ATLAS_RELIEF_HILLSHADE = Object.freeze({
-  exaggeration: 0.5,
+  exaggeration: 1,
   direction: 315, // noroeste, mesma luz superior-esquerda de atlas-lighting
-  altitude: 48,
+  altitude: 38,
   anchor: 'viewport',
   shadowRgb: [8, 14, 24],
-  shadowAlpha: 0.36,
+  shadowAlpha: 0.55,
   highlightRgb: [255, 248, 224],
-  highlightAlpha: 0.22,
+  highlightAlpha: 0.32,
 })
 
 const TRANSPARENT = 'rgba(0, 0, 0, 0)'
 
-// Stops da rampa para `color-relief-color`. O MapLibre só aceita interpolação
-// linear; para obter faixas nítidas com as cores exatas, cada limiar recebe um
-// stop com a cor anterior 0,05 m antes e outro com a nova cor no limiar.
+// Folga (metros codificados no DEM) entre a cor anterior e a nova no limiar.
+// Precisa passar de 0,1 m (resolução do Terrain-RGB) para os dois stops
+// sobreviverem ao arredondamento; na prática a troca de faixa fica nítida.
+export const ATLAS_RELIEF_DEM_STOP_GAP = 0.2
+
+// Stops da rampa para `color-relief-color`, no domínio de elevação do DEM
+// (metros nominais × ATLAS_RELIEF_HEIGHT_SCALE). O MapLibre só aceita
+// interpolação linear; cada limiar recebe a cor anterior logo antes (0,2 m
+// codificado) e a nova cor exatamente no limiar.
 export function buildReliefColorReliefStops() {
   const stops = []
   const push = (elevation, color) => {
     stops.push(elevation, color)
   }
+  const gap = ATLAS_RELIEF_DEM_STOP_GAP
+  const cutoff = reliefDemElevation(ATLAS_RELIEF_OCEAN_CUTOFF)
   push(0, TRANSPARENT)
-  push(ATLAS_RELIEF_OCEAN_CUTOFF - 0.05, TRANSPARENT)
-  push(ATLAS_RELIEF_OCEAN_CUTOFF, ATLAS_RELIEF_PALETTE[0])
+  push(cutoff - gap, TRANSPARENT)
+  push(cutoff, ATLAS_RELIEF_PALETTE[0])
   for (let index = 0; index < ATLAS_RELIEF_BAND_THRESHOLDS.length; index += 1) {
-    const threshold = ATLAS_RELIEF_BAND_THRESHOLDS[index]
-    push(threshold - 0.05, ATLAS_RELIEF_PALETTE[index])
+    const threshold = reliefDemElevation(ATLAS_RELIEF_BAND_THRESHOLDS[index])
+    push(threshold - gap, ATLAS_RELIEF_PALETTE[index])
     push(threshold, ATLAS_RELIEF_PALETTE[index + 1])
   }
-  push(2200, ATLAS_RELIEF_PALETTE[ATLAS_RELIEF_PALETTE.length - 1])
+  push(reliefDemElevation(2200), ATLAS_RELIEF_PALETTE[ATLAS_RELIEF_PALETTE.length - 1])
   return stops
 }
 
@@ -107,6 +162,7 @@ export function buildReliefHillshadePaint(opacity = 1) {
   }
 }
 
+// Faixa (0–9) de uma elevação nominal em metros; -1 para oceano/transparente.
 export function bandForReliefElevation(elevation) {
   if (!(elevation >= ATLAS_RELIEF_OCEAN_CUTOFF)) return -1
   let band = 0
@@ -118,7 +174,8 @@ export function bandForReliefElevation(elevation) {
 }
 
 // ─── Codificação Terrain-RGB (Mapbox) ───────────────────────────────────────
-// elevation = -10000 + (R·65536 + G·256 + B) · 0,1 (metros).
+// elevation = -10000 + (R·65536 + G·256 + B) · 0,1 (metros do DEM, já
+// multiplicados por ATLAS_RELIEF_HEIGHT_SCALE quando forem alturas nominais).
 
 const TERRAIN_RGB_OFFSET = 10000
 const TERRAIN_RGB_SCALE = 10

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  Search, X, Globe2, ZoomIn, ZoomOut, RotateCcw,
+  Search, X, Globe2, ZoomIn, ZoomOut, RotateCcw, Box,
   ChevronDown, ChevronUp, ChevronRight, Layers, Loader2, ArrowRight, Pencil,
 } from 'lucide-react'
 import Seo from '../components/Seo'
@@ -20,11 +20,13 @@ import {
 } from '../../shared/geo'
 import { ATLAS_FOCUS_ZOOM, getZoomBand, formatZoom, resolvePinMinZoom } from '../../shared/atlasLod'
 import {
-  getDefaultActiveLayerIds, normalizeActiveLayerIds,
+  getDefaultActiveLayerIds, normalizeActiveLayerIds, isRelief3DLayer,
   normalizeLayerOpacity, resolveLayerOpacity, resolveLayerToggle, sortLayers,
 } from '../../shared/atlasLayers'
 
 const PANEL = 'border border-white/10 bg-[#08111b]/95 shadow-2xl backdrop-blur'
+// Inclinação do botão 3D (graus): logo abaixo do limite padrão do MapLibre (60°).
+const ATLAS_TILT_PITCH = 57
 // Em telas largas o painel fixo ocupa a esquerda; o globo é centralizado no
 // espaço restante à direita dele.
 const PANEL_PADDING_LEFT = 352
@@ -40,6 +42,7 @@ export default function Atlas() {
   const [activeLayerIds, setActiveLayerIds] = useState(() => new Set())
   const [layerOpacities, setLayerOpacities] = useState(() => new Map())
   const [layersOpen, setLayersOpen] = useState(false)
+  const [tilted, setTilted] = useState(false)
   const [placesLoaded, setPlacesLoaded] = useState(false)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState(() => !supportsWebGL())
@@ -63,6 +66,7 @@ export default function Atlas() {
   const widePaddingRef = useRef(null)
   const applyLodRef = useRef(() => {})
   const zoomDisplayRef = useRef({ zoom: 0, bandId: '' })
+  const tiltedRef = useRef(false)
   const knownLayerIdsRef = useRef(null)
 
   const urlPlaceId = searchParams.get('lugar') || ''
@@ -161,10 +165,12 @@ export default function Atlas() {
     mapRef.current = map
     widePaddingRef.current = null
     zoomDisplayRef.current = { zoom: 0, bandId: '' }
+    setTilted(false)
     applyPadding()
     map.on('load', () => {
       setMapReady(true)
       updateZoomInfo()
+      updateTilt()
     })
     map.on('error', event => {
       if (event?.error) console.warn('Atlas:', event.error.message || event.error)
@@ -180,8 +186,17 @@ export default function Atlas() {
       setZoomInfo({ zoom, band })
     }
 
+    function updateTilt() {
+      const next = map.getPitch() > 5
+      if (next !== tiltedRef.current) {
+        tiltedRef.current = next
+        setTilted(next)
+      }
+    }
+
     const stopMove = onMapMove(map, () => {
       updateZoomInfo()
+      updateTilt()
       applyLodRef.current()
     })
 
@@ -198,6 +213,8 @@ export default function Atlas() {
       labelMarkersRef.current.clear()
       mapRef.current = null
       widePaddingRef.current = null
+      tiltedRef.current = false
+      setTilted(false)
       setMapReady(false)
       map.remove()
     }
@@ -206,11 +223,15 @@ export default function Atlas() {
   const focusPlace = useCallback((place, animate = true) => {
     const map = mapRef.current
     if (!map || !place) return
+    // Com o relevo inclinado, preserva a câmera 3D ao focar o lugar; na visão
+    // de cima mantém o comportamento antigo de voltar ao norte.
+    const pitch = map.getPitch()
+    const keepTilt = pitch > 5
     const options = {
       center: [place.lon, place.lat],
       zoom: Math.max(map.getZoom(), ATLAS_FOCUS_ZOOM, resolvePinMinZoom(place) + 0.5),
-      bearing: 0,
-      pitch: 0,
+      bearing: keepTilt ? map.getBearing() : 0,
+      pitch: keepTilt ? pitch : 0,
       essential: true,
     }
     if (animate) map.flyTo({ ...options, duration: 1100, curve: 1.4 })
@@ -252,6 +273,10 @@ export default function Atlas() {
   )
   const counts = useMemo(() => countPlacesByType(places), [places])
   const sortedLayers = useMemo(() => sortLayers(layers), [layers])
+  const reliefActive = useMemo(
+    () => sortedLayers.some(layer => activeLayerIds.has(layer.id) && isRelief3DLayer(layer)),
+    [sortedLayers, activeLayerIds]
+  )
   const selectedPlace = selectedId ? places.find(p => p.id === selectedId) || null : null
 
   function toggleType(id) {
@@ -358,6 +383,17 @@ export default function Atlas() {
     })
   }, [layers, activeLayerIds, layerOpacities, mapReady, mapError])
 
+  // Ao desligar o relevo 3D, o botão some e o globo volta suavemente para a
+  // visão de cima.
+  useEffect(() => {
+    if (reliefActive) return
+    const map = mapRef.current
+    if (!map || !mapReady || mapError) return
+    if (map.getPitch() > 0.01) {
+      map.easeTo({ pitch: 0, duration: 600, essential: true })
+    }
+  }, [reliefActive, mapReady, mapError])
+
   // ── Zoom como eixo central: visibilidade por zoom + anti-colisão ─────────
   // O pino selecionado fica sempre visível; os demais aparecem conforme o
   // zoom mínimo e só se não colidirem com um item de maior prioridade.
@@ -402,6 +438,13 @@ export default function Atlas() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [selectPlace, layersOpen])
+
+  function toggleTilt() {
+    const map = mapRef.current
+    if (!map || !reliefActive) return
+    const next = map.getPitch() > 5 ? 0 : ATLAS_TILT_PITCH
+    map.easeTo({ pitch: next, duration: 800, essential: true })
+  }
 
   function resetView() {
     const map = mapRef.current
@@ -601,6 +644,18 @@ export default function Atlas() {
             <button type="button" onClick={() => mapRef.current?.zoomOut()} className="border-t border-white/10 p-2.5 text-white/70 hover:bg-white/10 hover:text-white" title="Afastar" aria-label="Afastar">
               <ZoomOut size={16} />
             </button>
+            {reliefActive && (
+              <button
+                type="button"
+                onClick={toggleTilt}
+                className={`flex items-center justify-center gap-1 border-t border-white/10 px-2 py-2 text-[10px] font-bold tracking-wide transition-colors ${tilted ? 'bg-wiki-teal/25 text-white hover:bg-wiki-teal/35' : 'text-white/70 hover:bg-white/10 hover:text-white'}`}
+                title={tilted ? 'Voltar à visão de cima' : 'Inclinar o globo em 3D'}
+                aria-label={tilted ? 'Voltar à visão de cima' : 'Inclinar o globo em 3D'}
+                aria-pressed={tilted}
+              >
+                <Box size={13} /> 3D
+              </button>
+            )}
             <button type="button" onClick={resetView} className="border-t border-white/10 p-2.5 text-white/50 hover:bg-white/10 hover:text-white" title="Voltar à visão inicial" aria-label="Voltar à visão inicial">
               <RotateCcw size={14} />
             </button>
@@ -612,7 +667,9 @@ export default function Atlas() {
         <div className={`pointer-events-none absolute bottom-3 left-3 right-20 z-10 rounded-full border border-white/10 bg-[#04070d]/60 px-3 py-1 text-center text-[10px] text-white/40 backdrop-blur md:left-1/2 md:right-auto md:-translate-x-1/2 md:whitespace-nowrap ${!selectedPlace && zoomInfo.band.id === 'world' ? '' : 'hidden md:block'}`}>
           {!selectedPlace && zoomInfo.band.id === 'world'
             ? 'Aproxime o globo para revelar lugares e textos'
-            : 'Arraste para girar · Role para aproximar · Clique em um pino'}
+            : reliefActive
+              ? 'Arraste para girar · Role para aproximar · Botão direito/Ctrl + arrastar ou dois dedos inclina · Clique em um pino'
+              : 'Arraste para girar · Role para aproximar · Clique em um pino'}
         </div>
       )}
     </div>

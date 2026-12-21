@@ -136,12 +136,25 @@ node scripts/prepare-atlas-relief.mjs
 - Lê `docs/atlas/Filtros/Relevo.png` (equiretangular 2:1, RGBA) e usa o canal alfa para
   separar oceano e terra;
 - classifica as 10 faixas de cor da arte (`SOURCE_PALETTE` no script) nas elevações
-  nominais de 40 m a 1.640 m (`shared/atlasRelief.js`), suaviza as alturas somente entre
-  pixels de terra e mantém o oceano em 0 m (transparente na rampa do site);
-- gera `public/atlas/relief-dem/{z}/{x}/{y}.webp` nos zooms 0–4, tiles de 512 px em WebP
-  sem perda, codificação Terrain-RGB do Mapbox (341 tiles, cerca de 3,75 MB);
-- as cores exatas da rampa (`#B1FF82` → … → `#191A1A`), o exagero do terreno (31×) e o
-  sombreamento ficam em `shared/atlasRelief.js`; o site não pinta cores nos tiles.
+  nominais de 0,65 m a 1.640 m (`shared/atlasRelief.js`) e gera um **heightmap contínuo**
+  em resolução total (8192×4096): cada faixa interpola pela distância euclidiana aos
+  contornos inferior (faixas menores e oceano) e superior (EDT exata); componentes sem
+  faixa acima viram cumes arredondados (`sin(π/2·d/R)`) e a faixa 0 desce suave até a
+  costa, sem desfoque nem colinas procedurais. O oceano fica em 0 m (transparente na rampa
+  abaixo de 0,4 m nominais) e uma margem de 0,25 m nominais mantém cada pixel na sua faixa;
+- as alturas vão para o Terrain-RGB multiplicadas por **32×** (`ATLAS_RELIEF_HEIGHT_SCALE`)
+  para o `hillshade` nativo render volume; o terreno usa exagero visual por zoom de
+  **40×** (globo) a **160×** (local), dividido por 32 no `setTerrain`;
+- o sombreamento usa o método `standard` do MapLibre (`exaggeration: 1`, direção 315°,
+  altitude 38°, `anchor: 'viewport'`, sombra `rgba(8, 14, 24, 0.55)` e brilho
+  `rgba(255, 248, 224, 0.32)`), alinhado à luz de `atlas-lighting`;
+- gera `public/atlas/relief-dem/{z}/{x}/{y}.webp` nos zooms 0–4, 341 tiles de 512 px em
+  WebP sem perda, codificação Terrain-RGB do Mapbox (~24,8 MB; leva cerca de 1,5–2 min e
+  usa ~800 MB de RAM);
+- as cores exatas da rampa (`#B1FF82` → … → `#191A1A`), as alturas, a escala, as faixas de
+  exagero e o sombreamento ficam em `shared/atlasRelief.js`; o site não pinta cores nos
+  tiles. A câmera inclinável e o botão **3D** (0° ↔ 57°) ficam em `src/lib/atlasMap.js` e
+  `src/pages/Atlas.jsx`.
 
 No editor, escolha **Modo de renderização → Relevo 3D (terreno)** e informe
 `/atlas/layers/relevo.webp` como imagem de reserva (usada na prévia do editor, em

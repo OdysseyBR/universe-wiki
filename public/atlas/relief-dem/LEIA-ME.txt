@@ -1,4 +1,8 @@
 Tiles do relevo 3D do Atlas (raster-dem, Terrain-RGB do Mapbox).
 Gerados por scripts/prepare-atlas-relief.mjs a partir de docs/atlas/Filtros/Relevo.png.
 Zooms 0–4, tiles Mercator de 512 px, WebP sem perda.
-Oceano = 0 m (transparente abaixo de 20 m); terra de 40 m a 1640 m.
+Heightmap contínuo: cada faixa interpola entre os limiares pela distância aos contornos;
+componentes sem faixa acima viram cumes arredondados (sem ruído procedural).
+Oceano = 0 m; a rampa fica transparente abaixo de 0.4 m nominais.
+Terra de 0.65 m a 1640 m nominais, codificada com escala 32×
+para o hillshade nativo; o exagero do terreno é dividido pela mesma escala.

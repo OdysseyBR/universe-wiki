@@ -12,7 +12,7 @@
 import {
   ATLAS_RELIEF_DEM_URL, ATLAS_RELIEF_DEM_TILE_SIZE,
   ATLAS_RELIEF_DEM_MIN_ZOOM, ATLAS_RELIEF_DEM_MAX_ZOOM,
-  ATLAS_RELIEF_EXAGGERATION, buildReliefColorReliefExpression,
+  reliefTerrainExaggerationForZoom, buildReliefColorReliefExpression,
   buildReliefHillshadePaint,
 } from '../../shared/atlasRelief.js'
 
@@ -59,8 +59,14 @@ export function reliefShadeLayerSpec(opacity = 1) {
   }
 }
 
-export function reliefTerrainSpec() {
-  return { source: ATLAS_RELIEF_TERRAIN_SOURCE_ID, exaggeration: ATLAS_RELIEF_EXAGGERATION }
+// O exagero visual cresce com o zoom (40× no globo, até 160× no local). O
+// valor passado ao MapLibre é dividido por ATLAS_RELIEF_HEIGHT_SCALE porque
+// as alturas codificadas no DEM já estão ampliadas pela mesma escala.
+export function reliefTerrainSpec(zoom) {
+  return {
+    source: ATLAS_RELIEF_TERRAIN_SOURCE_ID,
+    exaggeration: reliefTerrainExaggerationForZoom(zoom),
+  }
 }
 
 // O terreno nativo exige WebGL2. Em navegadores sem WebGL2 a camada 3D cai
@@ -81,7 +87,7 @@ export function isAtlasReliefStackLayerId(id) {
 
 // Cria (se faltar) fontes, camadas e terreno do relevo 3D. A ordem das camadas
 // é ajustada depois por syncAtlasLayers, junto com as demais camadas.
-export function ensureAtlasReliefTerrain(map, { opacity = 1, beforeId } = {}) {
+export function ensureAtlasReliefTerrain(map, { opacity = 1, beforeId, zoom } = {}) {
   if (!map) return false
   for (const sourceId of [ATLAS_RELIEF_TERRAIN_SOURCE_ID, ATLAS_RELIEF_COLOR_SOURCE_ID]) {
     if (!map.getSource(sourceId)) map.addSource(sourceId, reliefDemSourceSpec())
@@ -93,11 +99,24 @@ export function ensureAtlasReliefTerrain(map, { opacity = 1, beforeId } = {}) {
     map.addLayer(reliefShadeLayerSpec(opacity), beforeId)
   }
   updateAtlasReliefOpacity(map, opacity)
+  updateAtlasReliefTerrainExaggeration(map, zoom, { force: true })
+  return true
+}
+
+// Ajusta o exagero do terreno quando o zoom cruza uma faixa de
+// ATLAS_RELIEF_EXAGGERATION_STEPS (chamado no movimento do mapa). `force`
+// garante o `setTerrain` inicial logo após a criação das fontes.
+export function updateAtlasReliefTerrainExaggeration(map, zoom, { force = false } = {}) {
+  if (!map?.setTerrain) return false
   const terrain = map.getTerrain?.()
-  const target = reliefTerrainSpec()
-  if (terrain?.source !== target.source || terrain?.exaggeration !== target.exaggeration) {
-    map.setTerrain(target)
-  }
+  if (!force && terrain?.source !== ATLAS_RELIEF_TERRAIN_SOURCE_ID) return false
+  const target = reliefTerrainSpec(zoom)
+  if (
+    terrain
+    && terrain.source === target.source
+    && Math.abs((Number(terrain.exaggeration) || 0) - target.exaggeration) < 1e-6
+  ) return false
+  map.setTerrain(target)
   return true
 }
 

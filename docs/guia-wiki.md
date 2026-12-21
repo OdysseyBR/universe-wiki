@@ -517,16 +517,22 @@ e editor administrativo.
   só da sessão (não vai para URL nem Firestore), partindo de `defaultVisible`.
   As imagens vêm do repositório (`/atlas/layers/<slug>.webp`), geradas por
   `scripts/prepare-atlas-layer.mjs` a partir da arte 2:1 com transparência.
-- **Relevo 3D (`renderMode: 'relief3d'`):** usa `raster-dem` + `setTerrain` (exagero 31×)
-  com a pirâmide DEM própria `/atlas/relief-dem/{z}/{x}/{y}.webp` gerada por
-  `scripts/prepare-atlas-relief.mjs` a partir de `docs/atlas/Filtros/Relevo.png`. A cor
-  vem de `color-relief` com as 10 faixas nítidas exatas (`#B1FF82` → `#FEF381` → `#FFD85F`
-  → `#FFB631` → `#FD8025` → `#D96C2C` → `#A65432` → `#734124` → `#42281A` → `#191A1A`),
-  o sombreamento de `hillshade` preso ao viewport e o oceano (0 m) fica transparente
-  deixando a textura base e as rotas aparecerem. `image` (relevo.webp) é a reserva plana
-  para prévia, falta de WebGL2 ou falha dos tiles DEM. O relevo 3D é mutuamente exclusivo
-  com o relevo plano de mesma imagem e com outras camadas 3D (ligar um desliga o outro; em
-  conflito de padrões, o 3D prevalece); `atlas-lighting` continua por cima do terreno.
+- **Relevo 3D (`renderMode: 'relief3d'`):** usa `raster-dem` + `setTerrain` com exagero
+  visual por zoom de **40×** (globo) a **160×** (local), dividido pela escala de 32× das
+  alturas no DEM, com a pirâmide própria `/atlas/relief-dem/{z}/{x}/{y}.webp` gerada por
+  `scripts/prepare-atlas-relief.mjs` a partir de `docs/atlas/Filtros/Relevo.png` (heightmap
+  contínuo por faixa via distância aos contornos e cumes arredondados, sem desfoque; 341
+  tiles, zooms 0–4, 512 px, ~24,8 MB). A cor vem de `color-relief` com as 10 faixas nítidas
+  exatas (`#B1FF82` → `#FEF381` → `#FFD85F` → `#FFB631` → `#FD8025` → `#D96C2C` → `#A65432`
+  → `#734124` → `#42281A` → `#191A1A`), o sombreamento de `hillshade` preso ao viewport
+  (método `standard`, luz 315°/38°) e o oceano (0 m) fica transparente deixando a textura
+  base e as rotas aparecerem. `image` (relevo.webp) é a reserva plana para prévia, falta
+  de WebGL2 ou falha dos tiles DEM. O relevo 3D é mutuamente exclusivo com o relevo plano
+  de mesma imagem e com outras camadas 3D (ligar um desliga o outro; em conflito de padrões,
+  o 3D prevalece); `atlas-lighting` continua por cima do terreno. Com o relevo ativo, o
+  globo fica inclinável (botão direito/Ctrl + arrastar ou dois dedos) e ganha o botão
+  **3D**, que alterna a visão de cima (0°) e 57°; desligar o relevo devolve o globo à visão
+  de cima e o “Voltar à visão inicial” zera rumo e inclinação.
 - **Iluminação e atmosfera (`src/lib/atlasLighting.js`):** o globo WebGL recebe
   luz presa à câmera (sol um pouco acima e à esquerda): o lado visível fica
   sempre de dia e a sombra suave acompanha o giro na borda direita/baixo-direita,

@@ -29,14 +29,14 @@ pelo site, pelas funções da Vercel e pelo futuro app mobile.
 | `shared/geo.js` | Tipos de pino, textos do mapa (tamanhos/cores), coordenadas, Mercator, validação, busca/filtros e contagem. |
 | `shared/atlasLod.js` | Faixas de zoom, zoom mínimo padrão (pinos/textos), prioridades e anti-colisão na tela. |
 | `shared/atlasLayers.js` | Camadas: slug, `renderMode` (`image`/`relief3d`), validação, opacidade, ordem, padrões de ativação, exclusão mútua e busca. |
-| `shared/atlasRelief.js` | Relevo 3D: rampa hipsométrica exata, alturas das faixas, exagero, expressão do `color-relief`, sombreamento e codificação Terrain-RGB. |
+| `shared/atlasRelief.js` | Relevo 3D: rampa hipsométrica exata, alturas/heightmap contínuo, escala do DEM, exagero por zoom, expressão do `color-relief`, sombreamento e codificação Terrain-RGB. |
 | `scripts/test-geo.mjs` | Testes puros do atlas (`node scripts/test-geo.mjs`). |
 | `scripts/test-lod.mjs` | Testes puros do zoom/LOD e da anti-colisão (`node scripts/test-lod.mjs`). |
 | `scripts/test-layers.mjs` | Testes puros das camadas (`node scripts/test-layers.mjs`). |
 | `scripts/test-lighting.mjs` | Testes puros da iluminação do globo (`node scripts/test-lighting.mjs`). |
 | `scripts/test-relief.mjs` | Testes da rampa, codificação Terrain-RGB, camadas do relevo e dos tiles gerados (`node scripts/test-relief.mjs`). |
 | `scripts/prepare-atlas-layer.mjs` | Converte a arte 2:1 com transparência para camada WebP Mercator e atualiza o manifesto do editor. |
-| `scripts/prepare-atlas-relief.mjs` | Classifica `docs/atlas/Filtros/Relevo.png` e gera a pirâmide DEM Mercator do relevo 3D em `public/atlas/relief-dem/`. |
+| `scripts/prepare-atlas-relief.mjs` | Classifica `docs/atlas/Filtros/Relevo.png`, gera o heightmap contínuo e a pirâmide DEM Mercator do relevo 3D em `public/atlas/relief-dem/`. |
 | `src/generated/atlasLayerFiles.json` | Lista das camadas disponíveis em `/atlas/layers/`, sugerida no editor. |
 | `src/lib/atlas.js` | Coleções `places`, `labels` e `layers` no Firestore (tempo real, criar, editar, excluir). |
 | `src/lib/atlasLighting.js` | Camada custom WebGL `atlas-lighting`: sombra e brilho de atmosfera presos à câmera, aplicados em runtime sobre o globo e as camadas raster. |
@@ -49,7 +49,7 @@ pelo site, pelas funções da Vercel e pelo futuro app mobile.
 | `public/atlas/valenmor.webp` | Textura web do planeta (4096×2048, Mercator, 2:1). |
 | `public/atlas/valenmor-preview.webp` | Miniatura 1024×512 para o fallback sem WebGL. |
 | `public/atlas/layers/*.webp` | Camadas Mercator 2:1 com transparência (4096×2048, WebP com alfa). |
-| `public/atlas/relief-dem/{z}/{x}/{y}.webp` | Pirâmide DEM Mercator do relevo 3D (zooms 0–4, tiles 512 px, WebP sem perda, Terrain-RGB). |
+| `public/atlas/relief-dem/{z}/{x}/{y}.webp` | Pirâmide DEM Mercator do relevo 3D (zooms 0–4, 341 tiles de 512 px, WebP sem perda, Terrain-RGB, ~24,8 MB). |
 | `public/atlas/stars.webp` | Campo de estrelas exibido atrás do globo (canvas transparente). |
 | `firestore.rules` | Leitura pública e escrita apenas do admin em `places`, `labels`, `layers` (e `atlas`). |
 | `api/sitemap.js` | Inclui `/atlas` no sitemap. |
@@ -184,7 +184,7 @@ Conjunto inicial publicado no repositório:
 
 | Camada | Modo | Arquivo | Ordem | Opacidade inicial | Ativa por padrão |
 | --- | --- | --- | ---: | ---: | --- |
-| Relevo 3D | `relief3d` | `/atlas/relief-dem/` (reserva `/atlas/layers/relevo.webp`) | 1 | 60% | sim |
+| Relevo 3D | `relief3d` | `/atlas/relief-dem/` (reserva `/atlas/layers/relevo.webp`) | 1 | 100% | sim |
 | Relevo | `image` | `/atlas/layers/relevo.webp` | 1 | 60% | não |
 | Fronteiras | `image` | `/atlas/layers/fronteiras.webp` | 2 | 70% | não |
 | Rotas Marítimas | `image` | `/atlas/layers/rotas-maritimas.webp` | 3 | 80% | não |
@@ -199,21 +199,39 @@ O relevo 3D é uma camada independente que usa o **terreno nativo do MapLibre**
 - **Rampa exata (10 faixas nítidas):** `#B1FF82` → `#FEF381` → `#FFD85F` → `#FFB631` →
   `#FD8025` → `#D96C2C` → `#A65432` → `#734124` → `#42281A` → `#191A1A`, do relevo comum
   às formações mais altas. As cores são aplicadas por `color-relief`; como o MapLibre só
-  interpola linearmente, cada limiar tem dois stops separados por 0,05 m, garantindo
-  faixas nítidas com as cores exatas. O sombreamento (`hillshade`) entra por cima com luz
-  presa ao viewport (`anchor: 'viewport'`, direção 315°, alinhada à luz de
-  `atlas-lighting`) e alfa proporcional à opacidade da camada.
-- **Alturas e exagero:** os tiles codificam elevações nominais de **40 m a 1.640 m** em
-  Terrain-RGB (Mapbox); o oceano é **0 m** e fica transparente na rampa, deixando a textura
-  base e as Rotas Marítimas aparecerem. O `setTerrain` usa exagero **31×** (pico de
-  ~50,8 km, cerca de 0,8% do raio do globo), configurável em `shared/atlasRelief.js`
-  (`ATLAS_RELIEF_EXAGGERATION`, `ATLAS_RELIEF_BAND_ELEVATIONS`).
+  interpola linearmente, cada limiar tem dois stops separados por 0,2 m no domínio do DEM
+  (resolução de 0,1 m do Terrain-RGB), garantindo faixas nítidas com as cores exatas. O
+  sombreamento (`hillshade`) entra por cima com luz presa ao viewport (`anchor: 'viewport'`,
+  direção 315°, altitude 38°, método `standard` com `exaggeration: 1`, alinhada à luz de
+  `atlas-lighting`), sombra `rgba(8, 14, 24, 0.55)` e brilho `rgba(255, 248, 224, 0.32)`
+  em opacidade 100%, com alfa proporcional à opacidade da camada.
+- **Alturas e exagero:** o heightmap contínuo ocupa elevações nominais de **0,65 m** (rampa
+  suave a partir da costa, na faixa 0) até **1.640 m**; o oceano é **0 m** e fica
+  transparente na rampa, deixando a textura base e as Rotas Marítimas aparecerem. As
+  alturas são gravadas no DEM multiplicadas por **32×** (`ATLAS_RELIEF_HEIGHT_SCALE`) para o
+  `hillshade` nativo ter volume marcado; o `setTerrain` recebe o exagero visual dividido
+  pela mesma escala, em faixas de zoom (`ATLAS_RELIEF_EXAGGERATION_STEPS`): ≤2 → **40×**;
+  ≤3 → **75×**; ≤3,75 → **115×**; ≤5,25 → **140×**; ≤6,25 → **150×**; acima disso → **160×**
+  (pico de ~65,6 km, cerca de 1,0% do raio no globo, e ~262 km, ~4,1% no zoom local). O
+  terreno só é reconfigurado quando o zoom cruza uma faixa.
 - **Tiles DEM:** `scripts/prepare-atlas-relief.mjs` lê `docs/atlas/Filtros/Relevo.png`
-  (8192×4096 RGBA), separa terra/oceano pelo alfa, classifica as 10 cores de origem,
-  suaviza as alturas só entre pixels de terra e grava `public/atlas/relief-dem/{z}/{x}/{y}.webp`
-  (zooms 0–4, tiles Mercator 512 px, WebP sem perda, 341 tiles, ~3,75 MB). O MapLibre
-  usa duas fontes `raster-dem` apontando para os mesmos tiles (uma para o terreno e outra
-  para cor/sombra), como recomendado para evitar conflito de preparo.
+  (8192×4096 RGBA), separa terra/oceano pelo alfa, classifica as 10 cores em resolução total
+  e gera um heightmap contínuo: dentro de cada faixa interpola pela distância euclidiana
+  aos contornos inferior (faixas menores e oceano) e superior (EDT exata); componentes sem
+  faixa acima fecham em cumes arredondados (`sin(π/2·d/R)`), a faixa 0 desce suave até a
+  costa e não há desfoque. Uma margem de 0,25 m nominais mantém cada pixel dentro da sua
+  faixa na codificação. Grava `public/atlas/relief-dem/{z}/{x}/{y}.webp` (zooms 0–4,
+  tiles Mercator 512 px, WebP sem perda, Terrain-RGB do Mapbox, 341 tiles, ~24,8 MB). O
+  MapLibre usa duas fontes `raster-dem` apontando para os mesmos tiles (uma para o terreno
+  e outra para cor/sombra), como recomendado para evitar conflito de preparo.
+- **Câmera 3D e inclinação:** o mapa aceita arrasto com o botão direito/Ctrl
+  (`dragRotate` + `pitchWithRotate`) e dois dedos no toque (`touchPitch`). Com o relevo 3D
+  ativo aparece o botão **3D** no bloco de controles: ele alterna a visão de cima (0°) e
+  uma inclinação de **57°** (`ATLAS_TILT_PITCH`) com `easeTo` de 800 ms e estado
+  `aria-pressed`. Desligar o relevo 3D esconde o botão e devolve o globo suavemente à visão
+  de cima; “Voltar à visão inicial” zera centro, zoom, rumo e inclinação; escolher um pino
+  com o mapa já inclinado preserva a inclinação e o rumo atuais. A dica inferior menciona
+  o gesto de inclinar quando o relevo está ativo.
 - **Exclusão mútua:** ligar o relevo 3D desliga as outras camadas 3D e as camadas planas
   que usam a mesma imagem de reserva (o “Relevo” plano); ligar a camada plana desliga a
   3D correspondente. Se dois padrões conflitarem, o relevo 3D prevalece (`getDefaultActiveLayerIds`
@@ -315,16 +333,20 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
 - **Relevo 3D** é reconciliado pelo mesmo `syncAtlasLayers`: quando ativo (e com WebGL2),
   cria as fontes `raster-dem` `atlas-relief-dem-terrain` e `atlas-relief-dem-color`, as
   camadas `atlas-relief-color` (`color-relief`) e `atlas-relief-shade` (`hillshade`) e aplica
-  `setTerrain({ source, exaggeration: 31 })`; a opacidade da camada controla tanto o
-  `color-relief-opacity` quanto o alfa do `hillshade`. Ao desligar (ou em falha), o terreno
-  é removido antes das fontes e as camadas `atlas-relief-*` saem do mapa.
+  `setTerrain({ source, exaggeration })` com o exagero visual da faixa de zoom (40×–160×)
+  dividido por `ATLAS_RELIEF_HEIGHT_SCALE` (32) — 1,25 no globo e 5 no zoom local; um
+  listener de `zoom` só chama `setTerrain` de novo ao cruzar uma faixa. A opacidade da
+  camada controla tanto o `color-relief-opacity` quanto o alfa do `hillshade`. Ao desligar
+  (ou em falha), o terreno é removido antes das fontes e as camadas `atlas-relief-*` saem
+  do mapa.
 - Em telas largas o globo é centralizado no espaço à direita do painel
   (`map.setPadding({ left: 352 })`); no celular o painel começa recolhido e recolhe ao
   escolher um pino.
 - Clique no vazio ou `Esc` fecha o card (se o popover das camadas estiver aberto, o
-  primeiro `Esc` fecha só o popover). Os controles de zoom e “voltar à visão inicial”
-  ficam no canto inferior direito, com o indicador `zoom × faixa` acima dos botões e o
-  botão flutuante de camadas logo acima deles.
+  primeiro `Esc` fecha só o popover). Os controles de zoom, o botão **3D** (só com o
+  relevo 3D ativo) e “voltar à visão inicial” ficam no canto inferior direito, com o
+  indicador `zoom × faixa` acima dos botões e o botão flutuante de camadas logo acima
+  deles.
 - A visibilidade dos pinos e textos é recalculada em `requestAnimationFrame` a cada
   `move`/`resize` do mapa (`onMapMove` + `applyAtlasLod` em `src/lib/atlasMap.js`).
 - **Sem WebGL**: a página mostra o mapa estático (`valenmor-preview.webp`) com as camadas

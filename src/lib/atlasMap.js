@@ -22,6 +22,7 @@ import {
 import {
   ATLAS_RELIEF_LAYER_IDS, ATLAS_RELIEF_SOURCE_PREFIX,
   ensureAtlasReliefTerrain, removeAtlasReliefTerrain, supportsReliefTerrain,
+  updateAtlasReliefTerrainExaggeration,
 } from './atlasRelief'
 
 // O MapLibre descobre o worker pela URL do próprio módulo; com Vite (dev e
@@ -122,9 +123,11 @@ export function createAtlasMap(container, options = {}) {
     minZoom: ATLAS_MIN_ZOOM,
     maxZoom: ATLAS_MAX_ZOOM,
     attributionControl: false,
-    dragRotate: false,
-    pitchWithRotate: false,
-    touchPitch: false,
+    // Câmera inclinável: botão direito/Ctrl + arrastar (dragRotate e
+    // pitchWithRotate) e dois dedos no toque (touchPitch).
+    dragRotate: true,
+    pitchWithRotate: true,
+    touchPitch: true,
     ...options,
   })
   // A iluminação entra assim que o estilo (e o canvas WebGL) está pronto.
@@ -203,7 +206,7 @@ const reliefStates = new WeakMap()
 function reliefStateFor(map) {
   let state = reliefStates.get(map)
   if (!state) {
-    state = { failed: false, listening: false, lastLayers: null, lastOptions: null }
+    state = { failed: false, listening: false, zoomListening: false, reliefActive: false, lastLayers: null, lastOptions: null }
     reliefStates.set(map, state)
   }
   return state
@@ -231,6 +234,17 @@ function ensureReliefErrorListener(map, state) {
   })
 }
 
+// O exagero do terreno sobe por faixa de zoom; só chama `setTerrain` quando o
+// zoom cruza uma fronteira, para não recriar o terreno a cada quadro.
+function ensureReliefZoomListener(map, state) {
+  if (state.zoomListening) return
+  state.zoomListening = true
+  map.on('zoom', () => {
+    if (!state.reliefActive) return
+    updateAtlasReliefTerrainExaggeration(map, map.getZoom())
+  })
+}
+
 // Reconcilia as camadas ativas com o mapa: adiciona/remove fontes e layers
 // raster, ativa o terreno do relevo 3D quando aplicável, aplica opacidade e
 // ordem. Pode ser chamado a cada mudança de estado.
@@ -254,11 +268,15 @@ export function syncAtlasLayers(map, layers = [], { activeIds = null, opacities 
 
   if (reliefTarget) {
     ensureReliefErrorListener(map, state)
+    ensureReliefZoomListener(map, state)
+    state.reliefActive = true
     ensureAtlasReliefTerrain(map, {
       opacity: resolveLayerOpacity(reliefTarget, opacityMap.get(reliefTarget.id)),
       beforeId: beforeLightingId(map),
+      zoom: map.getZoom?.(),
     })
   } else {
+    state.reliefActive = false
     removeAtlasReliefTerrain(map)
   }
 
