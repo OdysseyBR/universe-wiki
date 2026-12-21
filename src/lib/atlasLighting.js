@@ -10,6 +10,12 @@
 // cima, sempre legíveis. Um segundo traço aditivo, em espaço de tela,
 // desenha o brilho de atmosfera na silhueta, mais forte do lado do sol. A
 // atmosfera nativa do MapLibre fica desligada no estilo para não lavar o mapa.
+//
+// Na mesma passada da sombra entra o espalhamento atmosférico interno
+// (Rayleigh azul mais forte na borda e no lado do dia + Mie quente perto do
+// sol), espelhando `atmosphereScattering` de shared/atlasAtmosphere.js.
+
+import { ATLAS_SCATTERING_DEFAULTS } from '../../shared/atlasAtmosphere.js'
 
 export const ATLAS_LIGHTING_LAYER_ID = 'atlas-lighting'
 
@@ -27,6 +33,7 @@ export const ATLAS_LIGHTING_DEFAULTS = Object.freeze({
   rimHalo: 0.09,      // largura do halo externo, em raios do globo
   rimInner: 0.04,     // largura do brilho para dentro da silhueta, em raios
   rimColor: [0.55, 0.72, 1.0], // azul claro, como poeira atmosférica
+  scatter: 0.6,       // ganho do espalhamento interno sobre o disco (0 desliga)
 })
 
 export function normalize3(vector) {
@@ -198,8 +205,23 @@ uniform float u_shadow_day;
 uniform float u_shadow_night;
 uniform float u_limb;
 uniform float u_edge_fade;
+uniform float u_scatter;
+uniform float u_haze;
+uniform vec3 u_rayleigh_color;
+uniform vec3 u_warm_color;
+uniform float u_forward;
+uniform float u_mie_g;
 
 out vec4 fragColor;
+
+// Fase de Mie (Henyey-Greenstein normalizada em 0..1), como em
+// shared/atlasAtmosphere.js (mieForwardScatter).
+float mieForward(float cosTheta, float g) {
+  float gg = clamp(g, 0.0, 0.95);
+  float denom = max(1e-4, 1.0 + gg * gg - 2.0 * gg * cosTheta);
+  float phase = (1.0 - gg * gg) / (denom * sqrt(denom));
+  return clamp(phase / 5.8, 0.0, 1.0);
+}
 
 void main() {
   vec3 n = normalize(v_view_normal);
@@ -215,10 +237,21 @@ void main() {
 
   float alpha = clamp(shade + limb, 0.0, 0.9);
   // Suaviza a silhueta para a sombra não vazar fora do globo.
-  alpha *= smoothstep(0.0, u_edge_fade, nz);
+  float edgeFade = smoothstep(0.0, u_edge_fade, nz);
+  alpha *= edgeFade;
 
-  // Preto com alfa pré-multiplicado: multiplica a cor do globo por (1 - alpha).
-  fragColor = vec4(0.0, 0.0, 0.0, alpha);
+  // Espalhamento interno (mesmas fórmulas de atmosphereScattering): Rayleigh
+  // azul mais forte na borda e no lado do dia, Mie quente perto do sol.
+  float cosT = clamp(ndl, -1.0, 1.0);
+  float edge = 1.0 - nz;
+  float day = 0.25 + 0.75 * smoothstep(-0.35, 0.55, cosT);
+  float rayleigh = u_haze * (0.35 + 0.65 * day) * (0.45 + 1.95 * pow(edge, 2.4));
+  float mie = u_forward * mieForward(cosT, u_mie_g) * (0.45 + 0.55 * edge);
+  vec3 scatter = (u_rayleigh_color * rayleigh + u_warm_color * mie) * u_scatter * edgeFade;
+
+  // Preto com alfa pré-multiplicado (multiplica a cor do globo por 1 - alpha)
+  // + o espalhamento aditivo já pré-multiplicado.
+  fragColor = vec4(scatter, alpha);
 }
 `
 
@@ -336,9 +369,13 @@ export function createAtlasLightingLayer(options = {}) {
   const rimHalo = options.rimHalo ?? ATLAS_LIGHTING_DEFAULTS.rimHalo
   const rimInner = options.rimInner ?? ATLAS_LIGHTING_DEFAULTS.rimInner
   const rimColor = options.rimColor ?? ATLAS_LIGHTING_DEFAULTS.rimColor
+  const scatter = options.scatter ?? ATLAS_LIGHTING_DEFAULTS.scatter
+  const scattering = ATLAS_SCATTERING_DEFAULTS
   const lightDirection = normalize3(options.lightDirection ?? ATLAS_LIGHT_DIRECTION)
   const lightDirArray = new Float32Array(lightDirection)
   const rimColorArray = new Float32Array(rimColor)
+  const rayleighColorArray = new Float32Array(scattering.rayleighColor)
+  const warmColorArray = new Float32Array(scattering.warmColor)
   // Direção do sol no plano da tela (x direita, y para cima), normalizada.
   const lightXY = normalize3([lightDirection[0], lightDirection[1], 0])
   const lightXYArray = new Float32Array([lightXY[0] || 0, lightXY[1] || 1])
@@ -384,6 +421,12 @@ export function createAtlasLightingLayer(options = {}) {
           shadowNight: gl.getUniformLocation(program, 'u_shadow_night'),
           limb: gl.getUniformLocation(program, 'u_limb'),
           edgeFade: gl.getUniformLocation(program, 'u_edge_fade'),
+          scatter: gl.getUniformLocation(program, 'u_scatter'),
+          haze: gl.getUniformLocation(program, 'u_haze'),
+          rayleighColor: gl.getUniformLocation(program, 'u_rayleigh_color'),
+          warmColor: gl.getUniformLocation(program, 'u_warm_color'),
+          forward: gl.getUniformLocation(program, 'u_forward'),
+          mieG: gl.getUniformLocation(program, 'u_mie_g'),
         }
 
         if (rim > 0) {
@@ -455,6 +498,12 @@ export function createAtlasLightingLayer(options = {}) {
       gl.uniform1f(uniforms.shadowNight, shadowNight)
       gl.uniform1f(uniforms.limb, limb)
       gl.uniform1f(uniforms.edgeFade, edgeFade)
+      gl.uniform1f(uniforms.scatter, scatter)
+      gl.uniform1f(uniforms.haze, scattering.haze)
+      gl.uniform3fv(uniforms.rayleighColor, rayleighColorArray)
+      gl.uniform3fv(uniforms.warmColor, warmColorArray)
+      gl.uniform1f(uniforms.forward, scattering.forward)
+      gl.uniform1f(uniforms.mieG, scattering.mieG)
       gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0)
       gl.bindVertexArray(null)
 

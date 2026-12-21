@@ -1,0 +1,89 @@
+{
+  "version": 3,
+  "generatedAt": "2026-12-21T01:53:06.339Z",
+  "generator": "scripts/prepare-atlas-climate.mjs",
+  "model": "2.5D coluna reduzida (vento diagnóstico, duas camadas de nuvem, Kessler, orografia, solo)",
+  "grid": {
+    "nlon": 720,
+    "nlat": 360,
+    "dlonDeg": 0.5,
+    "dlatDeg": 0.5,
+    "rowOrder": "north-to-south",
+    "lonOrder": "west-to-east",
+    "earthRadiusM": 6371008.8
+  },
+  "files": {
+    "elevation": "/atlas/climate/elevation.bin.gz",
+    "winds": "/atlas/climate/winds.bin.gz",
+    "state": "/atlas/climate/state.bin.gz",
+    "climate": "/atlas/climate/climate.bin.gz"
+  },
+  "encoding": "gzip; little-endian; layout em shared/atlasClimate.js",
+  "quantization": {
+    "elevationScale": 4,
+    "windScale": 4,
+    "vaporScale": 40,
+    "cloudScale": 25,
+    "rainScale": 25,
+    "soilScale": 0.5,
+    "precipScale": 1,
+    "aridityScale": 2,
+    "coverScale": 255
+  },
+  "spinup": {
+    "days": 36,
+    "averagingDays": 12,
+    "stepSeconds": 21600,
+    "cflSeconds": 1232.6516664714168,
+    "runtimeStartDays": 36
+  },
+  "stats": {
+    "precipMeanAnnualMm": 598.0603629301875,
+    "precipLandMeanAnnualMm": 540.4486181300713,
+    "precipOceanMeanAnnualMm": 656.5482297998495,
+    "precipMinAnnualMm": 0,
+    "precipMaxAnnualMm": 20603.572265625,
+    "coverLowMean": 0.2639379422007576,
+    "coverHighMean": 0.31247257706226544,
+    "windSpeedMean": 5.175016230797635,
+    "windSpeedMax": 11.496721593506646,
+    "landFraction": 0.5037731481481481,
+    "classesLandFraction": {
+      "arido": 0.4276907289129869,
+      "semi": 0.2106403835255556,
+      "umido": 0.36166888756145754
+    }
+  },
+  "classes": {
+    "arid": {
+      "id": "arido",
+      "label": "Árido",
+      "color": "#d98a4a"
+    },
+    "semi": {
+      "id": "semi",
+      "label": "Semiárido",
+      "color": "#d7c56a"
+    },
+    "humid": {
+      "id": "umido",
+      "label": "Úmido",
+      "color": "#4fb3c9"
+    }
+  },
+  "sizes": {
+    "rawBytes": {
+      "elevation": 518400,
+      "winds": 1036800,
+      "state": 1555200,
+      "climate": 1296000
+    },
+    "gzipBytes": {
+      "elevation": 163005,
+      "winds": 15954,
+      "state": 215643,
+      "climate": 389830
+    },
+    "totalGzipBytes": 784432
+  }
+}
