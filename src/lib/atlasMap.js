@@ -24,6 +24,7 @@ import {
   ensureAtlasReliefTerrain, removeAtlasReliefTerrain, supportsReliefTerrain,
   updateAtlasReliefTerrainExaggeration,
 } from './atlasRelief'
+import { ATLAS_ATMOSPHERE_LAYER_IDS } from '../../shared/atlasAtmosphere'
 
 // O MapLibre descobre o worker pela URL do próprio módulo; com Vite (dev e
 // build) o arquivo é empacotado em outro lugar, então apontamos explicitamente.
@@ -175,9 +176,22 @@ function toOpacityMap(opacities) {
   return new Map(Object.entries(opacities))
 }
 
-// As camadas raster ficam sempre abaixo da iluminação para receberem a mesma
-// sombra do globo; se a iluminação ainda não foi adicionada, entram no topo.
+// Primeira camada de atmosfera presente no estilo (overlay → nuvens → setas).
+// As camadas raster/relief entram abaixo dela para a atmosfera nunca cobrir
+// o mapa nem ser coberta por uma camada de imagem nova.
+function firstAtmosphereLayerId(map) {
+  for (const layerId of ATLAS_ATMOSPHERE_LAYER_IDS) {
+    if (map.getLayer(layerId)) return layerId
+  }
+  return null
+}
+
+// As camadas raster ficam sempre abaixo da iluminação (para receberem a mesma
+// sombra do globo) e abaixo da atmosfera (nuvens/chuva/setas). Se nenhuma
+// existir, entram no topo.
 function beforeLightingId(map) {
+  const atmosphereId = firstAtmosphereLayerId(map)
+  if (atmosphereId) return atmosphereId
   return map.getLayer(ATLAS_LIGHTING_LAYER_ID) ? ATLAS_LIGHTING_LAYER_ID : undefined
 }
 
@@ -189,8 +203,8 @@ function currentRasterLayerOrder(map) {
     .map(id => id.slice(ATLAS_LAYER_LAYER_PREFIX.length))
 }
 
-// Pilha das camadas do atlas abaixo da iluminação, incluindo o par
-// color-relief/hillshade do relevo 3D quando presente.
+// Pilha das camadas do atlas abaixo da iluminação e da atmosfera, incluindo o
+// par color-relief/hillshade do relevo 3D quando presente.
 function currentAtlasStack(map) {
   const reliefIds = new Set(ATLAS_RELIEF_LAYER_IDS)
   const style = map.getStyle?.()

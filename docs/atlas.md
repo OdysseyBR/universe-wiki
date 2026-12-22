@@ -6,11 +6,15 @@ administrativo. O **zoom é o eixo central**: com o globo afastado nada aparece;
 aproximar, pinos e textos vão surgindo conforme a escala de cada item, e a anti-colisão
 decide o que cabe na tela. Sobre o globo também é possível ligar **camadas** (relevo 3D
 no terreno nativo do MapLibre, relevo plano, fronteiras, rotas marítimas, placas tectônicas
-etc.), cada uma com opacidade própria. A lógica geográfica fica em `shared/geo.js`, a de
+etc.), cada uma com opacidade própria, e uma **atmosfera com clima simulado**: nuvens baixas
+que interagem com o relevo, nuvens altas, chuva visível, mapa de clima (chuva acumulada e
+aridez), setas de vento e tempo simulado, tudo derivado de uma simulação física rodando em
+um Web Worker. A lógica geográfica fica em `shared/geo.js`, a de
 zoom/níveis de detalhe em `shared/atlasLod.js`, a das camadas em
-`shared/atlasLayers.js` e a do relevo 3D (rampa, alturas e tiles DEM) em
-`shared/atlasRelief.js` (módulos **puros**, sem React/Firebase), para serem reaproveitados
-pelo site, pelas funções da Vercel e pelo futuro app mobile.
+`shared/atlasLayers.js`, a do relevo 3D (rampa, alturas e tiles DEM) em
+`shared/atlasRelief.js`, a da simulação de clima em `shared/atlasClimate.js` e a da
+atmosfera visual em `shared/atlasAtmosphere.js` (módulos **puros**, sem React/Firebase), para
+serem reaproveitados pelo site, pelas funções da Vercel e pelo futuro app mobile.
 
 ## Rotas
 
@@ -30,26 +34,36 @@ pelo site, pelas funções da Vercel e pelo futuro app mobile.
 | `shared/atlasLod.js` | Faixas de zoom, zoom mínimo padrão (pinos/textos), prioridades e anti-colisão na tela. |
 | `shared/atlasLayers.js` | Camadas: slug, `renderMode` (`image`/`relief3d`), validação, opacidade, ordem, padrões de ativação, exclusão mútua e busca. |
 | `shared/atlasRelief.js` | Relevo 3D: rampa hipsométrica exata, alturas/heightmap contínuo, escala do DEM, exagero por zoom, expressão do `color-relief`, sombreamento e codificação Terrain-RGB. |
+| `shared/atlasClimate.js` | Núcleo físico da simulação de clima (grade 720×360, vento diagnóstico mass-consistente, advecção conservativa, Kessler, orografia, solo, virga, climatologia, quantização e amostragem). |
+| `shared/atlasAtmosphere.js` | Atmosfera visual: IDs/ordem das camadas, raios das camadas contra o relevo exagerado, densidades, texturas RGBA8, overlay climático, scattering, setas de vento e formatação pt-BR. |
 | `scripts/test-geo.mjs` | Testes puros do atlas (`node scripts/test-geo.mjs`). |
 | `scripts/test-lod.mjs` | Testes puros do zoom/LOD e da anti-colisão (`node scripts/test-lod.mjs`). |
 | `scripts/test-layers.mjs` | Testes puros das camadas (`node scripts/test-layers.mjs`). |
 | `scripts/test-lighting.mjs` | Testes puros da iluminação do globo (`node scripts/test-lighting.mjs`). |
 | `scripts/test-relief.mjs` | Testes da rampa, codificação Terrain-RGB, camadas do relevo e dos tiles gerados (`node scripts/test-relief.mjs`). |
+| `scripts/test-climate.mjs` | Testes da simulação de clima: coordenadas, termodinâmica, vento, advecção, microfísica, clima e assets (`node scripts/test-climate.mjs`). |
+| `scripts/test-atmosphere.mjs` | Testes da atmosfera visual: convenção do globo, raios, densidades, texturas, scattering, setas e formatação (`node scripts/test-atmosphere.mjs`). |
 | `scripts/prepare-atlas-layer.mjs` | Converte a arte 2:1 com transparência para camada WebP Mercator e atualiza o manifesto do editor. |
 | `scripts/prepare-atlas-relief.mjs` | Classifica `docs/atlas/Filtros/Relevo.png`, gera o heightmap contínuo e a pirâmide DEM Mercator do relevo 3D em `public/atlas/relief-dem/`. |
+| `scripts/prepare-atlas-climate.mjs` | Spin-up offline da simulação de clima (36 dias + 12 dias de médias) e grava `public/atlas/climate/`. |
 | `src/generated/atlasLayerFiles.json` | Lista das camadas disponíveis em `/atlas/layers/`, sugerida no editor. |
 | `src/lib/atlas.js` | Coleções `places`, `labels` e `layers` no Firestore (tempo real, criar, editar, excluir). |
-| `src/lib/atlasLighting.js` | Camada custom WebGL `atlas-lighting`: sombra e brilho de atmosfera presos à câmera, aplicados em runtime sobre o globo e as camadas raster. |
+| `src/lib/atlasLighting.js` | Camada custom WebGL `atlas-lighting`: sombra, espalhamento atmosférico interno (Rayleigh/Mie) e brilho de atmosfera presos à câmera, aplicados em runtime sobre o globo e as camadas raster. |
 | `src/lib/atlasRelief.js` | Relevo 3D no MapLibre: fontes `raster-dem`, camadas `color-relief`/`hillshade`, `setTerrain`, opacidade e remoção. |
+| `src/lib/atlasClimateWorker.js` | Web Worker: busca/descompacta os assets de clima, recompõe a grade e continua a simulação (`stepClimate`) a 10 Hz, devolvendo texturas RGBA8 e amostras. |
+| `src/lib/atlasClimateRuntime.js` | Controlador do worker na thread principal: frames, pausa/velocidade (`ATLAS_CLIMATE_SPEEDS`), amostras para o card e tratamento de falhas. |
+| `src/lib/atlasAtmosphereLayers.js` | Camadas custom WebGL da atmosfera (`atlas-climate-overlay`, `atlas-clouds`, `atlas-wind-arrows`) e `syncAtlasAtmosphereLayers`. |
 | `src/lib/atlasMap.js` | Estilo do globo (MapLibre GL JS), textura, iluminação, camadas raster e relevo 3D (`syncAtlasLayers`), pinos e textos em HTML; aplica o LOD (`applyAtlasLod`). |
-| `src/pages/Atlas.jsx` | Página pública: globo, textos, pinos, camadas, busca, filtros, lista, card e fallback sem WebGL. |
+| `src/pages/Atlas.jsx` | Página pública: globo, textos, pinos, camadas, atmosfera simulada, busca, filtros, lista, card (com “Clima simulado”) e fallback sem WebGL. |
 | `src/pages/ManageAtlas.jsx` | Editor: pinos, textos e camadas, clique/arraste no globo, formulário, upload e vínculo de artigo. |
 | `src/components/atlas/TypeIcon.jsx` | Ícone lucide de cada tipo de pino. |
 | `src/components/atlas/LayersControl.jsx` | Botão flutuante e popover das camadas (switches + sliders de opacidade). |
+| `src/components/atlas/AtmosphereControl.jsx` | Botão flutuante e popover da atmosfera (nuvens/chuva, mapa de clima, setas, pausa, velocidade e tempo simulado). |
 | `public/atlas/valenmor.webp` | Textura web do planeta (4096×2048, Mercator, 2:1). |
 | `public/atlas/valenmor-preview.webp` | Miniatura 1024×512 para o fallback sem WebGL. |
 | `public/atlas/layers/*.webp` | Camadas Mercator 2:1 com transparência (4096×2048, WebP com alfa). |
 | `public/atlas/relief-dem/{z}/{x}/{y}.webp` | Pirâmide DEM Mercator do relevo 3D (zooms 0–4, 341 tiles de 512 px, WebP sem perda, Terrain-RGB, ~24,8 MB). |
+| `public/atlas/climate/*` | Assets da simulação: `manifest.json`, `elevation.bin.gz`, `winds.bin.gz` (centro + faces), `state.bin.gz` e `climate.bin.gz` (~0,75 MB gzip no total). |
 | `public/atlas/stars.webp` | Campo de estrelas exibido atrás do globo (canvas transparente). |
 | `firestore.rules` | Leitura pública e escrita apenas do admin em `places`, `labels`, `layers` (e `atlas`). |
 | `api/sitemap.js` | Inclui `/atlas` no sitemap. |
@@ -158,7 +172,9 @@ formulário e por `src/lib/atlas.js`.
   de pinos e textos; a ordem visual segue o campo `order`. Trocar a imagem de uma camada
   recarrega a fonte correspondente. O relevo 3D ocupa duas camadas (`color-relief` e
   `hillshade`) na posição do seu `order`, também abaixo de `atlas-lighting`; as demais
-  camadas raster são desenhadas drapeadas sobre o terreno.
+  camadas raster são desenhadas drapeadas sobre o terreno. Quando a atmosfera simulada está
+  ligada, as camadas raster ficam **abaixo das camadas de atmosfera** (`atlas-climate-overlay`
+  → `atlas-clouds` → `atlas-wind-arrows`) e todas abaixo de `atlas-lighting`.
 - **Sem WebGL:** o fallback estático empilha as mesmas imagens Mercator entre a prévia
   do mapa e os pinos/textos, com a mesma ordem e opacidade. Uma camada 3D aparece como
   sua imagem plana de reserva.
@@ -245,6 +261,129 @@ O relevo 3D é uma camada independente que usa o **terreno nativo do MapLibre**
   sobreposta` ou `Relevo 3D (terreno)`); no modo 3D o campo de imagem vira **Imagem de
   reserva** e a prévia no globo já mostra o terreno com a opacidade do rascunho.
 
+## Atmosfera e clima simulado
+
+O globo tem uma **simulação física de atmosfera** em tempo real: cobertura de nuvens, chuva,
+vento e clima derivam de campos evoluídos com o relevo de Valenmor — não de uma animação
+decorativa. Nuvens baixas sobem e acumulam nas encostas e formações altas, há sombra de chuva
+a sotavento, chuva visível e diferenças climáticas (árido/semiárido/úmido) entre regiões.
+
+### Modelo (`shared/atlasClimate.js`, módulo puro)
+
+- **Grade:** global **720×360** (0,5° ≈ 55 km), duas camadas de nuvem (baixa e alta),
+  coluna por célula com vapor, nuvens, chuva e balde de solo.
+- **Vento:** climatológico por faixa de latitude (alísios de leste, ventos de oeste nas
+  médias latitudes, easterlies polares, ZCIT convergente), atenuado pela **exposição ao
+  relevo** (topos mais frios e expostos) e projetado num campo **livre de divergência**
+  (relaxação de Gauss-Seidel/SOR num potencial φ, `buildClimateWinds`) — um modelo
+  **diagnóstico mass-consistente**, não um solver dinâmico.
+- **Transporte:** advecção conservativa upwind com fluxos nas faces (`advectField`/
+  `advectClimateFields`), subpassos pelo CFL; as faces `uE`/`vN` são as mesmas usadas no
+  spin-up e no runtime (o `winds.bin.gz` guarda centro + faces).
+- **Relevo:** levantamento orográfico `w·∇h` (barlavento ganha nuvem/chuva, sotavento
+  subsidência e ar seco) e gradiente de elevação para temperatura/exposição.
+- **Microfísica:** Kessler (autocoleta + conversão nuvem→chuva), queda da chuva com
+  evaporação (**virga**) no ar seco, solo com capacidade finita que evapora de volta,
+  evaporação de oceano/terra dependente de vento e temperatura e convecção rasa na ZCIT
+  (onda estacionária suave em longitude).
+- **Climatologia:** médias acumuladas durante o spin-up viram chuva anual (mm/ano), índice
+  de aridez (evaporação potencial / chuva) e cobertura média de nuvens; a classe vem de
+  `climateClassForAridity` (limiares **0,25** árido e **0,60** semiárido).
+
+### Spin-up e assets (`scripts/prepare-atlas-climate.mjs`)
+
+O script lê os tiles DEM zoom 3, roda **36 dias de spin-up** e **12 dias de médias** e grava
+`public/atlas/climate/`:
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `manifest.json` | Versão, grade, quantização, estatísticas e caminhos (version 3). |
+| `elevation.bin.gz` | Elevação nominal u16 (0,25 m). |
+| `winds.bin.gz` | 4 bytes/célula i8: centro `u`,`v` + faces `uE`,`vN` (0,25 m/s). |
+| `state.bin.gz` | Estado inicial (vapor, nuvens, chuva, solo) — 6 B/célula. |
+| `climate.bin.gz` | Climatologia do equilíbrio (chuva anual, aridez, cobertura) — 5 B/célula. |
+
+Total ≈ **0,75 MB gzip**. Para regerar após mudar o modelo:
+
+```powershell
+node scripts/prepare-atlas-climate.mjs   # ~1 minuto
+```
+
+### Runtime (worker + controlador)
+
+- `src/lib/atlasClimateWorker.js` busca `manifest.json` e os quatro `.bin.gz`,
+  descompacta com `DecompressionStream('gzip')`, recompõe a grade **com as mesmas faces
+  mass-consistentes** e continua `stepClimate` a cada 100 ms. **1× = 1 hora simulada por
+  segundo real** (2× e 4× disponíveis; `MAX_ELAPSED_S` evita saltos após aba oculta).
+  Cada quadro devolve uma textura RGBA8 (`R` elevação, `G` nuvem baixa, `B` chuva,
+  `A` nuvem alta) por **transferência de buffer** (sem cópia), e o thread principal recicla
+  o quadro anterior.
+- `src/lib/atlasClimateRuntime.js` expõe `start/setPaused/setSpeed/sample/dispose`,
+  `ATLAS_CLIMATE_SPEEDS = [1, 2, 4]`, o estado (`ready/failed/speed/simDays`) e as três
+  texturas (campo, clima e vento). Falha de rede/gzip/worker vira `onError`: a atmosfera
+  some e o mapa segue funcionando.
+- O worker fica **pausado enquanto não há nada visível** (todas as camadas desligadas) ou
+  quando o usuário pausa, para não gastar CPU à toa.
+
+### Camadas WebGL (`src/lib/atlasAtmosphereLayers.js`)
+
+Empilhadas **acima do relevo e abaixo de `atlas-lighting`** (`syncAtlasLayers` insere
+rasters antes da primeira camada de atmosfera; `syncAtlasAtmosphereLayers` mantém a ordem):
+
+1. `atlas-climate-overlay` — overlay climático (chuva anual × aridez): ocre/terroso no árido,
+   amarelo-esverdeado no semiárido, verde-azulado a azul no úmido, com folga mínima acima do
+   terreno para o DEM fino não cobrir.
+2. `atlas-clouds` — em uma passada: **chuva** (cortinas descendo), **nuvens baixas** (base no
+   NCL, subindo/acumulando onde o campo físico acumula — o raio acompanha o exagero do
+   relevo para não atravessar o solo) e **nuvens altas** (shell fixo acima). A densidade vem
+   do campo; um ruído fbm **advectado pelo próprio vento** só modula o detalhe e anima a
+   textura na mesma escala de tempo da simulação.
+3. `atlas-wind-arrows` — setas orientadas por `u`,`v` (espaçamento por zoom: 22,5° → 1,5°),
+   comprimento proporcional à velocidade.
+
+Os raios/sombras seguem `reliefExaggerationForZoom` (40× no globo até 160× no local), para
+nuvens, chuva e setas acompanharem o relevo 3D em qualquer zoom.
+
+### Scattering na iluminação
+
+`atlas-lighting` passou a somar, na mesma passada da sombra, o **espalhamento interno**:
+Rayleigh azul mais forte na borda e no lado do dia + Mie quente direcional perto do sol,
+espelhando `atmosphereScattering`/`ATLAS_SCATTERING_DEFAULTS` (`shared/atlasAtmosphere.js`),
+além do halo aditivo em espaço de tela que já existia.
+
+### Controle e card
+
+- **`AtmosphereControl.jsx`** (canto inferior direito, acima das camadas): switches
+  **Nuvens e chuva** (ligado por padrão), **Mapa de clima** e **Setas de vento**; pausa/
+  retomada; velocidade **1×/2×/4×**; e o **tempo simulado** (`formatSimulatedTime`, ex.:
+  `36,0 dias`). Estados: carregando, pronto e erro (com aviso). Só um popover fica aberto
+  por vez, `Esc` fecha os popovers antes do card, o controle some no celular com o painel
+  de busca aberto e não aparece sem WebGL.
+- **Card do lugar:** bloco **“Clima simulado”** com chuva anual (`formatPrecipAnnual`),
+  classe climática (com a cor da classe), cobertura de nuvens (`formatPercent`) e vento
+  (`formatWindSpeed` + direção de onde vem), amostrados da climatologia do equilíbrio via
+  `runtime.sample(lat, lon)`. O rodapé deixa claro que é climatologia da simulação, não uma
+  previsão.
+
+### Simulado × parametrizado e limitações
+
+| Item | Como é |
+| --- | --- |
+| Vapor, nuvens baixas/altas, chuva, solo | **Simulado** — evoluem no tempo no worker. |
+| Transporte, levantamento orográfico, sombra de chuva | **Simulado** — advecção + `w·∇h`. |
+| Convecção da ZCIT, virga, evaporação | **Parametrizado** (fórmulas fechadas na coluna). |
+| Vento | **Diagnóstico**: climatológico por latitude + ajuste mass-consistente pelo relevo (fixo no tempo). |
+| Temperatura, evaporação potencial | **Parametrizadas** por latitude/altitude. |
+| Chuva anual, aridez, cobertura | **Climatologia do spin-up** (12 dias de média) — não muda com o tempo simulado. |
+| Nuvens/chuva visuais | Shells esféricos + ruído procedural modulando o campo (sem volume/raymarching). |
+
+Limitações honestas: é um **modelo 2,5D reduzido**, **não um GCM 3D** — sem coriolis
+completo, sem frentes/ciclones em escala sinótica, sem acoplamento oceano e sem previsão
+temporal das médias anuais; a resolução de 0,5° não resolve relevo fino nem eventos locais;
+o tempo simulado avança nuvens/chuva, mas a climatologia exibida no overlay e no card é a do
+spin-up. O relevo é exagerado (40–160×) como todo o mapa 3D, então as alturas das nuvens são
+visuais, não físicas.
+
 ## Zoom e níveis de detalhe (LOD)
 
 O zoom vai de **0,65** a **7**; a visão inicial é **1,45** (globo inteiro) e o foco ao
@@ -316,12 +455,14 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
   acompanha o giro na borda direita/baixo-direita, no estilo Google Earth. É uma camada
   `custom` do MapLibre (`atlas-lighting`, `renderingMode: '3d'`) desenhada com a mesma
   matriz do globo: a primeira passada escurece o framebuffer (preto com alfa
-  pré-multiplicado) cobrindo textura base e camadas raster; a segunda desenha um halo de
-  atmosfera aditivo em espaço de tela, mais forte do lado do sol. Pinos, textos, card e
+  pré-multiplicado) cobrindo textura base, camadas raster e a atmosfera, somando na mesma
+  passada o **espalhamento atmosférico interno** (Rayleigh azul + Mie quente perto do sol,
+  `ATLAS_SCATTERING_DEFAULTS`); a segunda desenha um halo de atmosfera aditivo em espaço de
+  tela, mais forte do lado do sol. Pinos, textos, card e
   controles são HTML por cima do canvas e não recebem sombreamento. A iluminação é aplicada
   só em runtime — não é gravada na textura nem nas artes das camadas — e o fallback sem
   WebGL não muda. A camada entra automaticamente em `createAtlasMap` (`style.load`/`load`)
-  e `syncAtlasLayers` insere/move as camadas raster antes dela.
+  e `syncAtlasLayers` insere/move as camadas raster antes dela (e antes da atmosfera).
 - O worker do MapLibre é apontado explicitamente (`setWorkerUrl`) com o arquivo empacotado
   pelo Vite (`maplibre-gl-worker.mjs?url`), funcionando em dev e no build.
 - **Pinos são marcadores HTML** (`.atlas-pin`), com ícone SVG inline, cor do tipo, rótulo
@@ -347,17 +488,19 @@ node scripts/prepare-atlas-texture.mjs caminho\mapa.png   # ou uma arte específ
   abri-lo o globo é centralizado no espaço à direita (`map.setPadding({ left: 352 })`) e
   volta ao centro ao recolher; no celular o painel também recolhe ao escolher um pino e,
   enquanto está aberto, os controles do globo e a dica inferior ficam ocultos.
-- Clique no vazio ou `Esc` fecha o card (se o popover das camadas estiver aberto, o
-  primeiro `Esc` fecha só o popover). Os controles de zoom, o botão **3D** (só com o
+- Clique no vazio ou `Esc` fecha o card (os popovers da atmosfera e das camadas são
+  fechados primeiro, um por vez). Os controles de zoom, o botão **3D** (só com o
   relevo 3D ativo) e “voltar à visão inicial” ficam no canto inferior direito, com o
-  indicador `zoom × faixa` acima dos botões e o botão flutuante de camadas logo acima
-  deles.
+  indicador `zoom × faixa` acima dos botões, o botão flutuante de camadas e o da
+  atmosfera logo acima deles. Cada frame do worker de clima dispara um repaint para as
+  nuvens avançarem, e o zoom re-sincroniza as camadas da atmosfera (o exagero do relevo
+  muda por faixa).
 - A visibilidade dos pinos e textos é recalculada em `requestAnimationFrame` a cada
   `move`/`resize` do mapa (`onMapMove` + `applyAtlasLod` em `src/lib/atlasMap.js`).
 - **Sem WebGL**: a página mostra o mapa estático (`valenmor-preview.webp`) com as camadas
   ativas empilhadas por cima dele, os pinos posicionados em Mercator
   (`latLonToMercator`) e os textos, mantendo busca, filtros, lista, card e o controle de
-  camadas.
+  camadas. A atmosfera simulada não existe no fallback (precisa de WebGL e de Web Worker).
 
 ## Editor (`/manage-atlas`)
 
@@ -412,5 +555,7 @@ node scripts/test-lod.mjs     # faixas de zoom, limiares padrão, prioridades e 
 node scripts/test-layers.mjs  # slug, validação, opacidade, ordem, padrões e busca das camadas
 node scripts/test-lighting.mjs # vetor de luz, matrizes, malha, sombra e projeção do halo
 node scripts/test-relief.mjs  # rampa, alturas, Terrain-RGB, camadas do relevo e tiles DEM gerados
+node scripts/test-climate.mjs # simulação de clima: física, advecção, quantização e assets
+node scripts/test-atmosphere.mjs # atmosfera visual: raios, densidades, texturas, scattering e setas
 npm run build                 # gera o bundle (Atlas e ManageAtlas em chunks separados)
 ```

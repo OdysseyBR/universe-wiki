@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Search, X, Globe2, ZoomIn, ZoomOut, RotateCcw, Box,
-  ChevronDown, ChevronUp, ChevronRight, Layers, Loader2, ArrowRight, Pencil,
+  ChevronDown, ChevronUp, ChevronRight, Layers, Loader2, ArrowRight, Pencil, CloudSun,
 } from 'lucide-react'
 import Seo from '../components/Seo'
 import TypeIcon from '../components/atlas/TypeIcon'
 import LayersControl from '../components/atlas/LayersControl'
+import AtmosphereControl from '../components/atlas/AtmosphereControl'
 import { useAuth } from '../contexts/AuthContext'
 import { subscribePlaces, subscribeLabels, subscribeLayers } from '../lib/atlas'
 import {
@@ -14,10 +15,15 @@ import {
   updatePlaceMarker, updateLabelMarker, applyAtlasLod, onMapMove,
   supportsWebGL, ATLAS_PREVIEW_URL, syncAtlasLayers,
 } from '../lib/atlasMap'
+import { createAtlasClimateRuntime } from '../lib/atlasClimateRuntime'
+import { syncAtlasAtmosphereLayers } from '../lib/atlasAtmosphereLayers'
 import {
   ATLAS_INITIAL_ZOOM, PLACE_TYPES, PLACE_TYPE_IDS, getPlaceType, getLabelSize, getLabelColor,
   formatCoordinates, filterPlaces, countPlacesByType, latLonToMercator,
 } from '../../shared/geo'
+import {
+  formatPrecipAnnual, formatPercent, formatWindSpeed,
+} from '../../shared/atlasAtmosphere'
 import { ATLAS_FOCUS_ZOOM, getZoomBand, formatZoom, resolvePinMinZoom } from '../../shared/atlasLod'
 import {
   getDefaultActiveLayerIds, normalizeActiveLayerIds, isRelief3DLayer,
@@ -43,6 +49,19 @@ export default function Atlas() {
   const [layerOpacities, setLayerOpacities] = useState(() => new Map())
   const [layersOpen, setLayersOpen] = useState(false)
   const [tilted, setTilted] = useState(false)
+  // Atmosfera simulada: estado do worker + camadas visíveis. `clouds` liga
+  // nuvens e chuva juntas (comportamento do controle único "Nuvens e chuva").
+  const [atmo, setAtmo] = useState({
+    status: 'loading', // loading | ready | error
+    clouds: true,
+    overlay: false,
+    wind: false,
+    paused: false,
+    speed: 1,
+  })
+  const [atmoOpen, setAtmoOpen] = useState(false)
+  const [simDays, setSimDays] = useState(0)
+  const [placeClimate, setPlaceClimate] = useState(null)
   const [placesLoaded, setPlacesLoaded] = useState(false)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState(() => !supportsWebGL())
@@ -70,6 +89,10 @@ export default function Atlas() {
   const zoomDisplayRef = useRef({ zoom: 0, bandId: '' })
   const tiltedRef = useRef(false)
   const knownLayerIdsRef = useRef(null)
+  const atmoRef = useRef(atmo)
+  const runtimeRef = useRef(null)
+  const syncAtmosphereRef = useRef(() => {})
+  const workerPausedRef = useRef(true)
 
   const urlPlaceId = searchParams.get('lugar') || ''
 
@@ -204,6 +227,9 @@ export default function Atlas() {
       updateZoomInfo()
       updateTilt()
       applyLodRef.current()
+      // O exagero do relevo muda com o zoom e as camadas da atmosfera usam o
+      // mesmo exagero para as nuvens não atravessarem o solo.
+      syncAtmosphereRef.current()
     })
 
     const observer = new ResizeObserver(() => {
@@ -225,6 +251,77 @@ export default function Atlas() {
       map.remove()
     }
   }, [mapError, applyPadding])
+
+  // ── Atmosfera simulada (nuvens, chuva, clima e vento) ─────────────────────
+  // O worker de clima roda em paralelo ao mapa: os frames alimentam as camadas
+  // WebGL (syncAtlasAtmosphereLayers) e o card do lugar recebe amostras do
+  // clima. Qualquer falha desliga só a atmosfera, sem derrubar o globo.
+  const updateAtmo = useCallback((patch) => {
+    atmoRef.current = { ...atmoRef.current, ...patch }
+    setAtmo(atmoRef.current)
+  }, [])
+
+  const syncAtmosphere = useCallback(() => {
+    const map = mapRef.current
+    if (!map || mapError) return
+    const state = atmoRef.current
+    const active = !!(state.clouds || state.overlay || state.wind)
+    // Sem nenhuma camada visível (ou com tudo pausado) o worker fica parado:
+    // nada para desenhar e sem custo de CPU. A pausa manual prevalece.
+    const workerPaused = state.paused || !active || state.status !== 'ready'
+    syncAtlasAtmosphereLayers(map, runtimeRef.current, {
+      enabled: state.status === 'ready',
+      zoom: map.getZoom(),
+      paused: state.paused || !active,
+      speed: state.speed,
+      cloudsVisible: state.clouds,
+      rainVisible: state.clouds,
+      overlayVisible: state.overlay,
+      windVisible: state.wind,
+    })
+    if (workerPaused !== workerPausedRef.current) {
+      workerPausedRef.current = workerPaused
+      runtimeRef.current?.setPaused(workerPaused)
+    }
+  }, [mapError])
+
+  useEffect(() => { syncAtmosphereRef.current = syncAtmosphere }, [syncAtmosphere])
+
+  // Cria e inicia o runtime assim que o mapa está pronto (o worker busca os
+  // assets em /atlas/climate/ e continua a simulação do equilíbrio).
+  useEffect(() => {
+    if (mapError || !mapReady) return undefined
+    let lastFrameUpdate = 0
+    const runtime = createAtlasClimateRuntime({
+      onReady: () => {
+        updateAtmo({ status: 'ready' })
+        syncAtmosphere()
+      },
+      onFrame: ({ simDays: days }) => {
+        // As camadas avançam o detalhe das nuvens a cada quadro renderizado.
+        mapRef.current?.triggerRepaint?.()
+        const now = typeof performance !== 'undefined' ? performance.now() : 0
+        if (now - lastFrameUpdate >= 400) {
+          lastFrameUpdate = now
+          setSimDays(days)
+        }
+      },
+      onError: () => {
+        updateAtmo({ status: 'error' })
+        syncAtmosphere()
+      },
+    })
+    runtimeRef.current = runtime
+    updateAtmo({ status: 'loading' })
+    runtime.start()
+    return () => {
+      runtime.dispose()
+      if (runtimeRef.current === runtime) runtimeRef.current = null
+    }
+  }, [mapReady, mapError, syncAtmosphere, updateAtmo])
+
+  // Aplica o estado do controle às camadas do mapa.
+  useEffect(() => { syncAtmosphere() }, [atmo, syncAtmosphere])
 
   const focusPlace = useCallback((place, animate = true) => {
     const map = mapRef.current
@@ -285,6 +382,21 @@ export default function Atlas() {
   )
   const selectedPlace = selectedId ? places.find(p => p.id === selectedId) || null : null
 
+  // ── Clima simulado do lugar selecionado (card) ───────────────────────────
+  // A climatologia e o vento do equilíbrio são estáticos, então uma amostra
+  // por lugar basta; volta a ser buscada quando a simulação fica pronta.
+  useEffect(() => {
+    if (!selectedPlace || atmo.status !== 'ready' || !runtimeRef.current) {
+      setPlaceClimate(null)
+      return undefined
+    }
+    let cancelled = false
+    runtimeRef.current.sample(selectedPlace.lat, selectedPlace.lon)
+      .then(sample => { if (!cancelled) setPlaceClimate(sample || null) })
+      .catch(() => { if (!cancelled) setPlaceClimate(null) })
+    return () => { cancelled = true }
+  }, [selectedPlace, atmo.status])
+
   function toggleType(id) {
     setActiveTypes(prev => {
       const next = new Set(prev)
@@ -323,6 +435,22 @@ export default function Atlas() {
 
   function disableAllLayers() {
     setActiveLayerIds(new Set())
+  }
+
+  // ── Atmosfera: opções do controle ────────────────────────────────────────
+  function toggleAtmoOption(key) {
+    updateAtmo({ [key]: !atmoRef.current[key] })
+  }
+
+  function toggleAtmoPaused() {
+    const next = !atmoRef.current.paused
+    updateAtmo({ paused: next })
+    runtimeRef.current?.setPaused(next)
+  }
+
+  function changeAtmoSpeed(value) {
+    updateAtmo({ speed: value })
+    runtimeRef.current?.setSpeed(value)
   }
 
   // ── Marcadores ───────────────────────────────────────────────────────────
@@ -437,13 +565,14 @@ export default function Atlas() {
   useEffect(() => {
     function onKey(event) {
       if (event.key !== 'Escape') return
-      // Fecha primeiro o popover das camadas; depois o card do lugar.
+      // Fecha primeiro os popovers (atmosfera/camadas); depois o card do lugar.
+      if (atmoOpen) { setAtmoOpen(false); return }
       if (layersOpen) { setLayersOpen(false); return }
       selectPlace('')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectPlace, layersOpen])
+  }, [selectPlace, layersOpen, atmoOpen])
 
   function toggleTilt() {
     const map = mapRef.current
@@ -639,19 +768,41 @@ export default function Atlas() {
         <PlaceCard
           place={selectedPlace}
           isAdmin={isAdmin}
+          climate={placeClimate}
+          climateStatus={atmo.status}
           onClose={() => selectPlace('')}
         />
       )}
 
-      {/* Controles do globo (camadas + zoom) — no celular ficam ocultos com o painel aberto */}
-      <div className={`absolute bottom-4 right-3 z-10 flex-col items-end gap-2 ${panelOpen ? 'hidden sm:flex' : 'flex'}`}>
+      {/* Controles do globo (atmosfera + camadas + zoom) — no celular ficam ocultos com o painel aberto. Com um popover aberto, sobem acima do card. */}
+      <div className={`absolute bottom-4 right-3 flex-col items-end gap-2 ${atmoOpen || layersOpen ? 'z-30' : 'z-10'} ${panelOpen ? 'hidden sm:flex' : 'flex'}`}>
+        {!mapError && (
+          <AtmosphereControl
+            open={atmoOpen}
+            onOpenChange={value => {
+              setAtmoOpen(value)
+              if (value) setLayersOpen(false)
+            }}
+            status={atmo.status}
+            options={atmo}
+            paused={atmo.paused}
+            speed={atmo.speed}
+            simDays={simDays}
+            onToggleOption={toggleAtmoOption}
+            onTogglePaused={toggleAtmoPaused}
+            onSpeedChange={changeAtmoSpeed}
+          />
+        )}
         {sortedLayers.length > 0 && (
           <LayersControl
             layers={sortedLayers}
             activeIds={activeLayerIds}
             opacities={layerOpacities}
             open={layersOpen}
-            onOpenChange={setLayersOpen}
+            onOpenChange={value => {
+              setLayersOpen(value)
+              if (value) setAtmoOpen(false)
+            }}
             onToggle={toggleLayer}
             onOpacityChange={changeLayerOpacity}
             onDisableAll={disableAllLayers}
@@ -701,7 +852,7 @@ export default function Atlas() {
   )
 }
 
-function PlaceCard({ place, isAdmin, onClose }) {
+function PlaceCard({ place, isAdmin, climate, climateStatus, onClose }) {
   const type = getPlaceType(place.type)
   return (
     <div className={`pointer-events-auto absolute bottom-3 right-3 z-20 flex max-h-[calc(100dvh-6rem)] w-[min(360px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-lg ${PANEL}`}>
@@ -729,6 +880,53 @@ function PlaceCard({ place, isAdmin, onClose }) {
             ))}
           </div>
         )}
+
+        {/* Clima simulado da simulação física (climatologia + vento do equilíbrio) */}
+        {climateStatus !== 'error' && (
+          <div className="mt-3 rounded border border-white/10 bg-white/5 p-2.5">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/50">
+              <CloudSun size={12} className="text-wiki-gold" />
+              Clima simulado
+            </div>
+            {climate ? (
+              <>
+                <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1.5">
+                  <div>
+                    <dt className="text-[9px] uppercase tracking-wider text-white/40">Chuva</dt>
+                    <dd className="text-xs font-semibold text-white/85">{formatPrecipAnnual(climate.precipAnnualMm)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[9px] uppercase tracking-wider text-white/40">Clima</dt>
+                    <dd className="flex items-center gap-1 text-xs font-semibold" style={{ color: climate.climateClass?.color || '#d8d8d8' }}>
+                      <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ background: climate.climateClass?.color || '#d8d8d8' }} />
+                      <span className="truncate">{climate.climateClass?.label || '—'}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[9px] uppercase tracking-wider text-white/40">Nuvens</dt>
+                    <dd className="text-xs font-semibold text-white/85">{formatPercent(climate.cloudCover)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[9px] uppercase tracking-wider text-white/40">Vento</dt>
+                    <dd className="text-xs font-semibold text-white/85">
+                      {formatWindSpeed(climate.windSpeed)}{climate.windDirection ? ` ${climate.windDirection}` : ''}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-1.5 text-[9px] leading-snug text-white/35">
+                  Simulação física reduzida (2,5D) em equilíbrio: climatologia do planeta, não uma previsão.
+                </p>
+              </>
+            ) : climateStatus === 'loading' ? (
+              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-white/50">
+                <Loader2 size={11} className="animate-spin" /> Carregando...
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-white/45">Sem dados de clima para este ponto.</p>
+            )}
+          </div>
+        )}
+
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {place.articleId && (
             <Link to={`/article/${place.articleId}`} className="inline-flex items-center gap-1 rounded bg-wiki-teal px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-wiki-teal-light">

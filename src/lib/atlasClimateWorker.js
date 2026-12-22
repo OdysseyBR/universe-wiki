@@ -50,6 +50,12 @@ async function fetchGzipBuffer(url) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`falha ao buscar ${url} (${response.status})`)
   const compressed = await response.arrayBuffer()
+  // O servidor pode entregar o `.gz` já com `Content-Encoding: gzip` (o Vite
+  // dev faz isso), caso em que o navegador descompacta sozinho e o buffer chega
+  // cru. Só passa pelo gunzip se o conteúdo ainda tiver a assinatura gzip.
+  const bytes = new Uint8Array(compressed, 0, Math.min(2, compressed.byteLength))
+  const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b
+  if (!isGzip) return compressed
   if (typeof DecompressionStream !== 'function') {
     throw new Error('navegador sem suporte a DecompressionStream(gzip)')
   }
